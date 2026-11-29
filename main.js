@@ -1,8 +1,8 @@
-/* Research Tree — Obsidian plugin (MVP, no build step: this file is the source). */
+/* Research Tree — Obsidian plugin (no build step: this file is the source). */
 'use strict';
 
 const {
-  Plugin, ItemView, Modal, Menu, Notice, Setting, PluginSettingTab, TFile, normalizePath,
+  Plugin, ItemView, Modal, Menu, Notice, Setting, PluginSettingTab, TFile, TFolder, Scope, normalizePath, setIcon,
 } = require('obsidian');
 
 const VIEW_TYPE = 'research-tree-view';
@@ -30,13 +30,32 @@ const STATUS_LABEL = {
   abandoned: '已放棄',
 };
 const STATUS_ICON = { exploring: '', main: '★', validated: '✓', abandoned: '✗' };
+const STATUS_LUCIDE = { exploring: 'search', main: 'star', validated: 'check', abandoned: 'x' };
 
-const NODE_W = 200;
-const NODE_H = 78;
-const H_GAP = 28;
-const V_GAP = 64;
+const NODE_W = 220;
+const NODE_H = 74; // head + two title lines
+const NODE_H_FOOT = 94; // ... + one footer line (next step / abandon reason)
+const H_GAP = 28; // vertical layout: between siblings
+const V_GAP = 56; // vertical layout: between levels
+const ROW_GAP = 16; // horizontal layout: between siblings
+const COL_GAP = 64; // horizontal layout: between levels
+const MIN_FIT_ZOOM = 0.6; // "fit" never shrinks below this; text stops being readable
 
-const DEFAULT_DATA = { folder: '研究樹', offsets: {}, claudePath: '', model: 'haiku' };
+const DRAFT_HEADING = '論文段落';
+const PROGRESS_FOLDER = '進度';
+const EXPORT_FOLDER = '匯出';
+
+const DEFAULT_DATA = {
+  folder: '研究樹',
+  offsets: {},
+  collapsed: {},
+  project: '',
+  hideAbandoned: false,
+  direction: 'h',
+  progressDays: 7,
+  claudePath: '',
+  model: 'haiku',
+};
 
 /** Per-type fields the AI extracts from the note body into frontmatter. */
 const FIELDS = {
@@ -63,22 +82,34 @@ const FIELDS = {
     { key: 'verdict', label: '結論', required: true, options: ['supports', 'refutes', 'inconclusive'], desc: '結果支持（supports）、推翻（refutes）上層 method 的假設，或無法判斷（inconclusive）' },
   ],
 };
-/** A small fictional tree so a first-time user has something to click on. [name, type, parentIndex, status, reason, note] */
+/** A small fictional tree so a first-time user has something to click on. [name, type, parentIndex, status, reason, note, next] */
 const SAMPLE = [
-  ['圖運算的 cache miss 太高', 'motivation', null, 'main', '', '（範例，內容是虛構的）圖運算的記憶體存取很不規則，大部分時間花在等 cache miss，而不是在計算。'],
-  ['只能改軟體，不動硬體', 'constraint', 0, 'main', '', '（範例）假設跑在現成的伺服器上，所以不能改 cache 或加新的硬體。'],
-  ['降低 LLC miss rate', 'objective', 1, 'main', '', '（範例）Metric：LLC miss rate，越低越好。Baseline：未做任何最佳化的 PageRank。'],
-  ['軟體 prefetch', 'method', 2, 'abandoned', '存取樣式不規則，prefetch 幾乎猜不中', '（範例）想法：在迴圈裡提前對下一批鄰居做 prefetch。'],
-  ['掃描 prefetch 距離', 'experiment', 3, 'exploring', '', '（範例）試了幾種 prefetch 距離，miss rate 都沒有明顯下降。'],
-  ['頂點重新排序', 'method', 2, 'main', '', '（範例）想法：把常一起被存取的頂點排在相鄰的位置，提高 locality。'],
-  ['在 PageRank 上量 miss rate', 'experiment', 5, 'validated', '', '（範例）重新排序後 miss rate 下降，支持這個 method 的假設。'],
-  ['壓縮鄰接串列', 'method', 2, 'exploring', '', ''],
-  ['降低 p99 執行時間', 'objective', 1, 'exploring', '', ''],
-  ['可以加硬體 prefetcher', 'constraint', 0, 'exploring', '', ''],
+  ['圖運算的 cache miss 太高', 'motivation', null, 'main', '', '（範例，內容是虛構的）圖運算的記憶體存取很不規則，大部分時間花在等 cache miss，而不是在計算。', ''],
+  ['只能改軟體，不動硬體', 'constraint', 0, 'main', '', '（範例）假設跑在現成的伺服器上，所以不能改 cache 或加新的硬體。', ''],
+  ['降低 LLC miss rate', 'objective', 1, 'main', '', '（範例）Metric：LLC miss rate，越低越好。Baseline：未做任何最佳化的 PageRank。', ''],
+  ['軟體 prefetch', 'method', 2, 'abandoned', '存取樣式不規則，prefetch 幾乎猜不中', '（範例）想法：在迴圈裡提前對下一批鄰居做 prefetch。', ''],
+  ['掃描 prefetch 距離', 'experiment', 3, 'exploring', '', '（範例）試了幾種 prefetch 距離，miss rate 都沒有明顯下降。', ''],
+  ['頂點重新排序', 'method', 2, 'main', '', '（範例）想法：把常一起被存取的頂點排在相鄰的位置，提高 locality。', '在 BFS 與 SSSP 上重跑，確認不是只對 PageRank 有效'],
+  ['在 PageRank 上量 miss rate', 'experiment', 5, 'validated', '', '（範例）重新排序後 miss rate 下降，支持這個 method 的假設。', ''],
+  ['壓縮鄰接串列', 'method', 2, 'exploring', '', '', '讀 Ligra+ 的壓縮格式，估計能省多少記憶體'],
+  ['降低 p99 執行時間', 'objective', 1, 'exploring', '', '', ''],
+  ['可以加硬體 prefetcher', 'constraint', 0, 'exploring', '', '', ''],
 ];
 
 const VERDICT_ICON = { supports: '▲', refutes: '▼', inconclusive: '?' };
 const VERDICT_LABEL = { supports: '結果支持假設', refutes: '結果推翻假設', inconclusive: '結果無法判斷' };
+
+const SHORTCUTS = [
+  ['點一下', '選取並顯示詳情'],
+  ['點兩下 / Enter', '開啟筆記'],
+  ['方向鍵', '在節點之間移動'],
+  ['Tab', '新增子節點'],
+  ['空白鍵', '摺疊／展開子樹'],
+  ['F2', '重新命名'],
+  ['/', '搜尋'],
+  ['拖到另一個節點上', '換 parent'],
+  ['從檔案總管拖檔案到節點', '掛上資源'],
+];
 
 function hasValue(v) {
   if (v === undefined || v === null) return false;
@@ -142,6 +173,42 @@ function svgEl(tag) {
   return document.createElementNS('http://www.w3.org/2000/svg', tag);
 }
 
+function today() {
+  return window.moment().format('YYYY-MM-DD');
+}
+
+/** Frontmatter date (string or Date) -> "YYYY-MM-DD" or ''. */
+function dateStr(v) {
+  if (!v) return '';
+  if (v instanceof Date) return window.moment(v).format('YYYY-MM-DD');
+  const m = /^\d{4}-\d{2}-\d{2}/.exec(String(v));
+  return m ? m[0] : '';
+}
+
+function iconButton(parent, icon, label, onClick, cls) {
+  const b = parent.createEl('button', { cls: 'clickable-icon rt-icon-btn' + (cls ? ' ' + cls : ''), attr: { 'aria-label': label } });
+  setIcon(b, icon);
+  b.addEventListener('click', (e) => onClick(e));
+  return b;
+}
+
+/** Text under "## 論文段落" (up to the next heading of the same or a higher level). */
+function draftSection(raw) {
+  const lines = raw.replace(/^---\n[\s\S]*?\n---\n?/, '').split('\n');
+  let level = 0;
+  const out = [];
+  for (const line of lines) {
+    const h = /^(#{1,6})\s+(.*?)\s*$/.exec(line);
+    if (!level) {
+      if (h && h[2] === DRAFT_HEADING) level = h[1].length;
+      continue;
+    }
+    if (h && h[1].length <= level) break;
+    out.push(line);
+  }
+  return out.join('\n').replace(/%%[\s\S]*?%%/g, '').trim();
+}
+
 /* ------------------------------------------------------------------ */
 /* Modals                                                              */
 /* ------------------------------------------------------------------ */
@@ -149,7 +216,7 @@ function svgEl(tag) {
 class TextPromptModal extends Modal {
   constructor(app, opts) {
     super(app);
-    this.opts = opts; // { title, hint, placeholder, multiline, submitText, onSubmit }
+    this.opts = opts; // { title, hint, placeholder, value, multiline, allowEmpty, submitText, onSubmit }
   }
 
   onOpen() {
@@ -162,9 +229,10 @@ class TextPromptModal extends Modal {
       : contentEl.createEl('input', { cls: 'rt-input', attr: { type: 'text' } });
     if (o.multiline) input.rows = 3;
     input.placeholder = o.placeholder || '';
+    if (o.value) input.value = o.value;
     const submit = () => {
       const v = input.value.trim();
-      if (!v) {
+      if (!v && !o.allowEmpty) {
         input.addClass('rt-input-error');
         return;
       }
@@ -181,7 +249,28 @@ class TextPromptModal extends Modal {
     new Setting(contentEl)
       .addButton((b) => b.setButtonText('取消').onClick(() => this.close()))
       .addButton((b) => b.setButtonText(o.submitText || '確定').setCta().onClick(submit));
-    window.setTimeout(() => input.focus(), 0);
+    window.setTimeout(() => { input.focus(); if (o.value) input.select(); }, 0);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+class ConfirmModal extends Modal {
+  constructor(app, opts) {
+    super(app);
+    this.opts = opts; // { title, message, submitText, onSubmit }
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    const o = this.opts;
+    contentEl.createEl('h3', { text: o.title });
+    contentEl.createEl('p', { text: o.message, cls: 'rt-modal-hint' });
+    new Setting(contentEl)
+      .addButton((b) => b.setButtonText('取消').onClick(() => this.close()))
+      .addButton((b) => b.setButtonText(o.submitText || '確定').setWarning().onClick(() => { this.close(); o.onSubmit(); }));
   }
 
   onClose() {
@@ -199,46 +288,108 @@ class ResearchTreeView extends ItemView {
     this.plugin = plugin;
     this.nodes = new Map();
     this.roots = [];
+    this.visible = [];
+    this.matches = [];
+    this.projects = [];
+    this.query = '';
     this.pan = { x: 40, y: 40 };
     this.zoom = 1;
     this.drag = null;
     this.selectedPath = null;
+    this.lastClick = { path: null, t: 0 };
     this.detailLeaf = null;
     this.needsFit = true;
     this.pendingRefresh = false;
+    // Without a scope of its own, Obsidian's global Escape throws the focus back to the last editor.
+    this.scope = new Scope(this.app.scope);
+    this.scope.register([], 'Escape', () => { this.onEscape(); return false; });
+    // F2 is Obsidian's "rename file"; inside the tree it renames the selected node instead.
+    this.scope.register([], 'F2', () => {
+      const n = this.selected;
+      if (n && document.activeElement === this.canvas) this.promptRename(n);
+      return false;
+    });
   }
 
   getViewType() { return VIEW_TYPE; }
   getDisplayText() { return '研究樹'; }
   getIcon() { return 'network'; }
 
+  get horiz() { return this.plugin.data.direction !== 'v'; }
+  get rootFolder() { return normalizePath(this.plugin.data.folder || DEFAULT_DATA.folder); }
+  /** Folder new roots and generated files go into: the current project, or the tree root. */
+  get projectFolder() {
+    const p = this.plugin.data.project;
+    return p ? normalizePath(`${this.rootFolder}/${p}`) : this.rootFolder;
+  }
+
   async onOpen() {
     const root = this.contentEl;
     root.empty();
     root.addClass('rt-root');
 
+    /* ---- toolbar ---- */
     const bar = root.createDiv({ cls: 'rt-toolbar' });
-    const addBtn = bar.createEl('button', { text: '＋ Motivation', cls: 'mod-cta' });
+    this.projectSel = bar.createEl('select', { cls: 'dropdown rt-project', attr: { 'aria-label': '切換專案（節點資料夾底下的每個子資料夾是一個專案）' } });
+    this.projectSel.addEventListener('change', () => this.onProjectChange());
+
+    const addBtn = bar.createEl('button', { cls: 'mod-cta rt-add-root', attr: { 'aria-label': '新增一個 Motivation（一棵新的樹的根）' } });
+    setIcon(addBtn.createSpan({ cls: 'rt-btn-icon' }), 'plus');
+    addBtn.createSpan({ text: 'Motivation' });
     addBtn.addEventListener('click', () => this.promptCreate('motivation', null));
-    bar.createEl('button', { text: '－', attr: { 'aria-label': '縮小' } }).addEventListener('click', () => this.zoomBy(1 / 1.25));
-    bar.createEl('button', { text: '＋', attr: { 'aria-label': '放大' } }).addEventListener('click', () => this.zoomBy(1.25));
-    bar.createEl('button', { text: '置中' }).addEventListener('click', () => this.fit());
-    bar.createEl('button', { text: '重設排版' }).addEventListener('click', () => {
+
+    const search = bar.createDiv({ cls: 'rt-search' });
+    setIcon(search.createSpan({ cls: 'rt-search-icon' }), 'search');
+    this.searchInput = search.createEl('input', { attr: { type: 'text', placeholder: '搜尋節點', spellcheck: 'false' } });
+    this.searchCount = search.createSpan({ cls: 'rt-search-count' });
+    this.searchInput.addEventListener('input', () => {
+      this.query = this.searchInput.value.trim().toLowerCase();
+      this.matchIndex = -1;
+      this.refresh();
+    });
+    this.searchInput.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.stepMatch(e.shiftKey ? -1 : 1);
+      }
+    });
+
+    this.nextBtn = bar.createEl('button', { cls: 'rt-next-btn', attr: { 'aria-label': '列出所有節點的「下一步」' } });
+    setIcon(this.nextBtn.createSpan({ cls: 'rt-btn-icon' }), 'list-checks');
+    this.nextBtn.createSpan({ text: '下一步' });
+    this.nextCount = this.nextBtn.createSpan({ cls: 'rt-count' });
+    this.nextBtn.addEventListener('click', () => this.togglePop('next'));
+
+    this.hideBtn = iconButton(bar, 'eye', '', () => {
+      this.plugin.data.hideAbandoned = !this.plugin.data.hideAbandoned;
+      this.plugin.saveSoon();
+      this.refresh();
+    });
+    iconButton(bar, 'more-horizontal', '更多：本週進度、論文大綱、AI 擷取', (e) => this.showMoreMenu(e));
+
+    /* ---- canvas + detail panel ---- */
+    this.body = root.createDiv({ cls: 'rt-body' });
+    this.canvas = this.body.createDiv({ cls: 'rt-canvas', attr: { tabindex: '0' } });
+    this.world = this.canvas.createDiv({ cls: 'rt-world' });
+    this.emptyEl = this.canvas.createDiv({ cls: 'rt-empty' });
+    this.popEl = this.canvas.createDiv({ cls: 'rt-pop' });
+    this.popEl.style.display = 'none';
+
+    const ctl = this.canvas.createDiv({ cls: 'rt-controls' });
+    iconButton(ctl, 'zoom-in', '放大', () => this.zoomBy(1.25));
+    iconButton(ctl, 'zoom-out', '縮小', () => this.zoomBy(1 / 1.25));
+    iconButton(ctl, 'maximize', '顯示整棵樹', () => this.fit());
+    this.dirBtn = iconButton(ctl, 'arrow-right-left', '', () => this.toggleDirection());
+    this.resetBtn = iconButton(ctl, 'rotate-ccw', '還原自動排版（清除手動拖過的位置）', () => {
       this.plugin.data.offsets = {};
       this.plugin.saveSoon();
       this.refresh();
     });
-    this.aiBtn = bar.createEl('button', { text: 'AI 擷取欄位', attr: { 'aria-label': '對所有還缺必填欄位的節點執行 AI 擷取' } });
-    this.aiBtn.addEventListener('click', () => this.extractAllMissing());
-    const legend = bar.createDiv({ cls: 'rt-legend' });
-    for (const t of TYPES) {
-      legend.createSpan({ text: TYPE_LABEL[t], cls: `rt-badge rt-type-${t}` });
-    }
-    legend.createSpan({ text: '★ 主線　✓ 已驗證　✗ 已放棄', cls: 'rt-legend-status' });
+    iconButton(ctl, 'help-circle', '圖例與快速鍵', () => this.togglePop('help'));
 
-    this.canvas = root.createDiv({ cls: 'rt-canvas' });
-    this.world = this.canvas.createDiv({ cls: 'rt-world' });
-    this.emptyEl = this.canvas.createDiv({ cls: 'rt-empty' });
+    this.detailEl = this.body.createDiv({ cls: 'rt-detail' });
+    this.detailEl.style.display = 'none';
 
     this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
     this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
@@ -246,11 +397,28 @@ class ResearchTreeView extends ItemView {
     this.canvas.addEventListener('pointercancel', (e) => this.onPointerUp(e, true));
     this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     this.canvas.addEventListener('contextmenu', (e) => this.onContextMenu(e));
+    this.canvas.addEventListener('keydown', (e) => this.onKeyDown(e));
+    // Buttons must not keep the keyboard focus: the shortcuts live on the canvas, and Obsidian
+    // sends Escape from a stray button to whichever editor was used last.
+    root.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('.rt-toolbar button, .rt-controls button, .rt-detail button, .rt-edge-btn, .rt-fold-btn')) {
+        if (root.contains(document.activeElement) && !document.activeElement.matches('input, textarea, select')) {
+          this.canvas.focus({ preventScroll: true });
+        }
+      }
+    });
+    this.registerDomEvent(document, 'pointerdown', (e) => {
+      if (this.pop && !(e.target instanceof Element && e.target.closest('.rt-pop, .rt-next-btn'))) this.closePop();
+    });
 
     // Keep the tree fitted while the pane is resized, until the user pans or zooms themselves.
     this.autoFit = true;
-    this.resizeObserver = new ResizeObserver(() => { if (this.autoFit && !this.drag) this.fit(); });
+    this.resizeObserver = new ResizeObserver(() => {
+      root.toggleClass('rt-narrow', root.clientWidth < 620);
+      if (this.autoFit && !this.drag) this.fit();
+    });
     this.resizeObserver.observe(this.canvas);
+    this.resizeObserver.observe(root);
 
     this.refresh();
   }
@@ -264,8 +432,15 @@ class ResearchTreeView extends ItemView {
 
   collect() {
     const app = this.app;
-    const folder = normalizePath(this.plugin.data.folder || DEFAULT_DATA.folder);
-    const prefix = folder + '/';
+    const data = this.plugin.data;
+    const folder = this.rootFolder;
+
+    const rootDir = app.vault.getAbstractFileByPath(folder);
+    this.projects = rootDir instanceof TFolder
+      ? rootDir.children.filter((c) => c instanceof TFolder).map((c) => c.name).sort((a, b) => a.localeCompare(b))
+      : [];
+    if (data.project && !this.projects.includes(data.project)) data.project = '';
+    const prefix = this.projectFolder + '/';
     const nodes = new Map();
 
     for (const f of app.vault.getMarkdownFiles()) {
@@ -274,19 +449,37 @@ class ResearchTreeView extends ItemView {
       const fm = cache && cache.frontmatter;
       if (!fm || !TYPES.includes(fm.type)) continue;
       const sections = (cache && cache.sections) || [];
+      const isText = (s) => !['yaml', 'heading', 'comment'].includes(s.type);
+      const dh = ((cache && cache.headings) || []).find((h) => h.heading.trim() === DRAFT_HEADING);
+      let hasDraft = false;
+      if (dh) {
+        const end = ((cache && cache.headings) || [])
+          .find((h) => h.position.start.line > dh.position.start.line && h.level <= dh.level);
+        const endLine = end ? end.position.start.line : Infinity;
+        hasDraft = sections.some((s) => isText(s) && s.position.start.line > dh.position.start.line && s.position.start.line < endLine);
+      }
+      const status = STATUSES.includes(fm.status) ? fm.status : 'exploring';
+      const reason = typeof fm.reason === 'string' ? fm.reason : '';
+      const next = hasValue(fm.next) ? String(fm.next).trim() : '';
       nodes.set(f.path, {
         file: f,
         path: f.path,
         name: f.basename,
         type: fm.type,
-        status: STATUSES.includes(fm.status) ? fm.status : 'exploring',
-        reason: typeof fm.reason === 'string' ? fm.reason : '',
+        fm,
+        status,
+        statusDate: dateStr(fm.status_date),
+        reason,
+        next,
+        footer: status === 'abandoned' || Boolean(next),
+        hasDraft,
         sources: asArray(fm.sources).map((s) => String(s)),
         rawParent: fm.parent,
         parent: null,
         children: [],
-        empty: !sections.some((s) => !['yaml', 'heading', 'comment'].includes(s.type)),
-        off: this.plugin.data.offsets[f.path] || { dx: 0, dy: 0 },
+        kids: [],
+        empty: !sections.some(isText),
+        off: data.offsets[f.path] || { dx: 0, dy: 0 },
         missing: FIELDS[fm.type].filter((fd) => fd.required && !hasValue(fm[fd.key])),
         verdict: fm.type === 'experiment' && VERDICT_ICON[fm.verdict] ? fm.verdict : null,
         summary: FIELDS[fm.type].filter((fd) => hasValue(fm[fd.key]))
@@ -319,29 +512,56 @@ class ResearchTreeView extends ItemView {
       if (n.parent) n.parent.children.push(n);
       else roots.push(n);
     }
-    for (const n of nodes.values()) n.children.sort(byAge);
+    // Siblings: the main line first, dead ends last, so the main line reads straight across the top.
+    const rank = { main: 0, validated: 0, exploring: 1, abandoned: 2 };
+    for (const n of nodes.values()) n.children.sort((a, b) => rank[a.status] - rank[b.status] || byAge(a, b));
     roots.sort(byAge);
 
     this.nodes = nodes;
     this.roots = roots;
   }
 
+  /**
+   * Horizontal (default): depth runs left to right, siblings stack downwards and a parent lines up
+   * with its first child, like an outline. A wide tree then scrolls vertically instead of shrinking
+   * until the text is unreadable. Vertical: the classic top-down tree, parents centred.
+   */
   layout() {
+    const horiz = this.horiz;
+    const hideAb = this.plugin.data.hideAbandoned;
+    const collapsed = this.plugin.data.collapsed;
+    const shown = (list) => (hideAb ? list.filter((c) => c.status !== 'abandoned') : list);
+    const count = (n) => shown(n.children).reduce((s, c) => s + 1 + count(c), 0);
+    this.visible = [];
     let cursor = 0;
     const place = (n, depth, dim) => {
       n.dim = dim || n.status === 'abandoned';
-      if (n.children.length === 0) {
-        n.ax = cursor;
-        cursor += NODE_W + H_GAP;
+      n.depth = depth;
+      n.h = n.footer ? NODE_H_FOOT : NODE_H;
+      const all = shown(n.children);
+      // A search looks through collapsed subtrees too.
+      n.collapsed = !this.query && Boolean(collapsed[n.path]) && all.length > 0;
+      n.kids = n.collapsed ? [] : all;
+      n.hiddenCount = n.collapsed ? count(n) : 0;
+      this.visible.push(n);
+      const size = horiz ? n.h : NODE_W;
+      if (n.kids.length === 0) {
+        n.a = cursor;
+        cursor += size + (horiz ? ROW_GAP : H_GAP);
       } else {
-        for (const c of n.children) place(c, depth + 1, n.dim);
-        n.ax = (n.children[0].ax + n.children[n.children.length - 1].ax) / 2;
+        for (const c of n.kids) place(c, depth + 1, n.dim);
+        const f = n.kids[0];
+        const l = n.kids[n.kids.length - 1];
+        n.a = horiz ? f.a : (f.a + l.a) / 2;
+        cursor = Math.max(cursor, n.a + size + (horiz ? ROW_GAP : H_GAP));
       }
-      n.ay = depth * (NODE_H + V_GAP);
+      const d = depth * (horiz ? NODE_W + COL_GAP : NODE_H_FOOT + V_GAP);
+      n.ax = horiz ? d : n.a;
+      n.ay = horiz ? n.a : d;
     };
-    for (const r of this.roots) {
+    for (const r of shown(this.roots)) {
       place(r, 0, false);
-      cursor += H_GAP * 2;
+      cursor += (horiz ? ROW_GAP : H_GAP) * 2;
     }
   }
 
@@ -352,9 +572,9 @@ class ResearchTreeView extends ItemView {
       oy += n.off.dy;
       n.x = n.ax + ox;
       n.y = n.ay + oy;
-      for (const c of n.children) walk(c, ox, oy);
+      for (const c of n.kids) walk(c, ox, oy);
     };
-    for (const r of this.roots) walk(r, 0, 0);
+    for (const n of this.visible) if (n.depth === 0) walk(n, 0, 0);
   }
 
   refresh() {
@@ -364,28 +584,93 @@ class ResearchTreeView extends ItemView {
     this.layout();
     this.position();
     this.rebuild();
-    if (this.needsFit && this.nodes.size > 0) {
+    this.renderChrome();
+    this.renderDetail();
+    if (this.pop) this.renderPop();
+    if (this.needsFit && this.visible.length > 0) {
       this.needsFit = false;
       window.requestAnimationFrame(() => this.fit());
+    } else if (this.revealPath) {
+      // A node that was just created: make sure it is on screen.
+      const n = this.nodes.get(this.revealPath);
+      if (n && this.visible.includes(n)) {
+        this.revealPath = null;
+        this.ensureVisible(n);
+      }
     }
+  }
+
+  get selected() {
+    const n = this.selectedPath && this.nodes.get(this.selectedPath);
+    return n && this.visible.includes(n) ? n : null;
+  }
+
+  matchesQuery(n) {
+    const q = this.query;
+    return `${n.name}\n${n.summary}\n${n.next}\n${n.reason}`.toLowerCase().includes(q);
   }
 
   /* ---------------- rendering ---------------- */
 
+  /** Toolbar state that depends on the data: project list, counters, toggles. */
+  renderChrome() {
+    const data = this.plugin.data;
+    const key = this.projects.join('\n') + '\n\n' + data.project;
+    if (key !== this.projectKey) {
+      this.projectKey = key;
+      const sel = this.projectSel;
+      sel.empty();
+      sel.createEl('option', { text: '全部專案', value: '' });
+      for (const p of this.projects) sel.createEl('option', { text: p, value: p });
+      sel.createEl('option', { text: '＋ 新增專案…', value: '\u0000new' });
+      sel.value = data.project;
+    }
+
+    const todo = this.nextItems().length;
+    this.nextCount.setText(todo ? String(todo) : '');
+    this.nextCount.toggleClass('rt-count-on', todo > 0);
+
+    const abandoned = [...this.nodes.values()].filter((n) => n.status === 'abandoned').length;
+    this.hideBtn.empty();
+    setIcon(this.hideBtn, data.hideAbandoned ? 'eye-off' : 'eye');
+    this.hideBtn.toggleClass('is-active', data.hideAbandoned);
+    this.hideBtn.setAttribute('aria-label', data.hideAbandoned
+      ? `顯示已放棄的分支（目前隱藏 ${abandoned} 個）`
+      : `隱藏已放棄的分支（${abandoned} 個）`);
+
+    this.dirBtn.empty();
+    setIcon(this.dirBtn, this.horiz ? 'arrow-down-up' : 'arrow-right-left');
+    this.dirBtn.setAttribute('aria-label', this.horiz ? '改成由上往下排' : '改成由左往右排');
+    this.resetBtn.style.display = Object.keys(data.offsets).length ? '' : 'none';
+
+    this.searchCount.setText(this.query
+      ? (this.matches.length ? `${Math.max(0, this.matchIndex) + 1}/${this.matches.length}` : '0')
+      : '');
+  }
+
   rebuild() {
     const world = this.world;
     world.empty();
+    this.contentEl.toggleClass('rt-dir-h', this.horiz);
+    this.contentEl.toggleClass('rt-dir-v', !this.horiz);
 
     this.emptyEl.empty();
-    if (this.nodes.size === 0) {
+    if (this.visible.length === 0) {
+      const data = this.plugin.data;
       this.emptyEl.style.display = '';
-      this.emptyEl.createEl('p', {
-        text: `「${this.plugin.data.folder}」資料夾裡還沒有節點。先從一個 Motivation 開始。`,
-      });
-      const b = this.emptyEl.createEl('button', { text: '＋ 新增 Motivation', cls: 'mod-cta' });
-      b.addEventListener('click', () => this.promptCreate('motivation', null));
-      const sb = this.emptyEl.createEl('button', { text: '建立範例樹（先看看長什麼樣子）' });
-      sb.addEventListener('click', () => this.plugin.createSampleTree());
+      if (this.nodes.size > 0) {
+        this.emptyEl.createEl('p', { text: '所有節點都被「隱藏已放棄」藏起來了。' });
+      } else {
+        this.emptyEl.createEl('p', {
+          text: data.project
+            ? `專案「${data.project}」還沒有節點。先從一個 Motivation 開始：你想解決什麼問題？`
+            : `「${data.folder}」資料夾裡還沒有節點。先從一個 Motivation 開始：你想解決什麼問題？`,
+        });
+        const b = this.emptyEl.createEl('button', { text: '新增 Motivation', cls: 'mod-cta' });
+        b.addEventListener('click', () => this.promptCreate('motivation', null));
+        const sb = this.emptyEl.createEl('button', { text: '建立範例樹（先看看長什麼樣子）' });
+        sb.addEventListener('click', () => this.plugin.createSampleTree());
+      }
     } else {
       this.emptyEl.style.display = 'none';
     }
@@ -394,8 +679,11 @@ class ResearchTreeView extends ItemView {
     svg.classList.add('rt-edges');
     world.appendChild(svg);
 
-    for (const n of this.nodes.values()) {
-      if (n.parent) {
+    this.matches = this.query ? this.visible.filter((n) => this.matchesQuery(n)) : [];
+    const matched = new Set(this.matches);
+
+    for (const n of this.visible) {
+      if (n.parent && n.depth > 0) {
         const path = svgEl('path');
         path.classList.add('rt-edge');
         const strong = (s) => s === 'main' || s === 'validated';
@@ -409,10 +697,11 @@ class ResearchTreeView extends ItemView {
         cls: `rt-node rt-type-${n.type} rt-status-${n.status}`,
       });
       if (n.dim) el.addClass('rt-dim');
+      if (this.query && !matched.has(n)) el.addClass('rt-faded');
       if (n.path === this.selectedPath) el.addClass('rt-selected');
       el.dataset.path = n.path;
       el.style.width = NODE_W + 'px';
-      el.style.height = NODE_H + 'px';
+      el.style.height = n.h + 'px';
 
       const head = el.createDiv({ cls: 'rt-node-head' });
       head.createSpan({ text: TYPE_LABEL[n.type], cls: `rt-badge rt-type-${n.type}` });
@@ -425,11 +714,9 @@ class ResearchTreeView extends ItemView {
       }
       const right = head.createSpan({ cls: 'rt-node-meta' });
       if (n.sources.length) {
-        right.createSpan({
-          text: `📎${n.sources.length}`,
-          cls: 'rt-src',
-          attr: { 'aria-label': n.sources.join('\n') },
-        });
+        const src = right.createSpan({ cls: 'rt-src', attr: { 'aria-label': n.sources.map((s) => s.replace(/^\[\[|\]\]$/g, '')).join('\n') } });
+        setIcon(src.createSpan({ cls: 'rt-src-icon' }), 'paperclip');
+        src.createSpan({ text: String(n.sources.length) });
       }
       if (n.verdict) {
         right.createSpan({ text: VERDICT_ICON[n.verdict], cls: `rt-verdict rt-verdict-${n.verdict}`, attr: { 'aria-label': VERDICT_LABEL[n.verdict] } });
@@ -439,27 +726,37 @@ class ResearchTreeView extends ItemView {
       } else if (n.missing.length) {
         right.createSpan({
           cls: 'rt-dot rt-dot-hollow',
-          attr: { 'aria-label': `還缺：${n.missing.map((fd) => fd.label).join('、')}（右鍵 → AI 擷取欄位）` },
+          attr: { 'aria-label': `還缺：${n.missing.map((fd) => fd.label).join('、')}` },
         });
       }
       if (this.plugin.busy.has(n.path)) el.addClass('rt-busy');
 
-      el.createDiv({ text: n.name, cls: 'rt-node-title', attr: { title: n.summary ? `${n.name}\n\n${n.summary}` : n.name } });
+      el.createDiv({ text: n.name, cls: 'rt-node-title' });
       if (n.status === 'abandoned') {
-        el.createDiv({
-          text: n.reason ? `原因：${n.reason}` : '（沒有寫放棄原因）',
-          cls: 'rt-node-reason',
-          attr: { title: n.reason || '' },
-        });
+        el.createDiv({ text: n.reason ? `原因：${n.reason}` : '（沒有寫放棄原因）', cls: 'rt-node-foot' });
+      } else if (n.next) {
+        const foot = el.createDiv({ cls: 'rt-node-foot rt-node-next' });
+        setIcon(foot.createSpan({ cls: 'rt-foot-icon' }), 'arrow-right');
+        foot.createSpan({ text: n.next });
       }
 
-      if (childTypesOf(n.type).length) {
-        const add = el.createEl('button', { text: '+', cls: 'rt-add', attr: { 'aria-label': '新增子節點' } });
-        add.addEventListener('pointerdown', (e) => e.stopPropagation());
-        add.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.addChildFlow(n, e);
-        });
+      const stop = (b) => b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      if (n.collapsed) {
+        const pill = el.createEl('button', { text: `+${n.hiddenCount}`, cls: 'rt-edge-btn rt-fold', attr: { 'aria-label': `展開底下 ${n.hiddenCount} 個節點` } });
+        stop(pill);
+        pill.addEventListener('click', (e) => { e.stopPropagation(); this.toggleCollapse(n); });
+      } else {
+        if (n.kids.length) {
+          const fold = el.createEl('button', { cls: 'rt-fold-btn', attr: { 'aria-label': '摺疊子樹' } });
+          setIcon(fold, this.horiz ? 'chevrons-right-left' : 'chevrons-down-up');
+          stop(fold);
+          fold.addEventListener('click', (e) => { e.stopPropagation(); this.toggleCollapse(n); });
+        }
+        if (childTypesOf(n.type).length) {
+          const add = el.createEl('button', { text: '+', cls: 'rt-edge-btn rt-add', attr: { 'aria-label': '新增子節點' } });
+          stop(add);
+          add.addEventListener('click', (e) => { e.stopPropagation(); this.addChildFlow(n, e); });
+        }
       }
 
       el.addEventListener('dragover', (e) => {
@@ -486,45 +783,338 @@ class ResearchTreeView extends ItemView {
   }
 
   updatePositions() {
-    for (const n of this.nodes.values()) {
+    const horiz = this.horiz;
+    for (const n of this.visible) {
       if (n.el) {
         n.el.style.left = n.x + 'px';
         n.el.style.top = n.y + 'px';
       }
       if (n.edgeEl && n.parent) {
-        const x1 = n.parent.x + NODE_W / 2;
-        const y1 = n.parent.y + NODE_H;
-        const x2 = n.x + NODE_W / 2;
-        const y2 = n.y;
-        const my = (y1 + y2) / 2;
-        n.edgeEl.setAttribute('d', `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`);
+        const p = n.parent;
+        if (horiz) {
+          const x1 = p.x + NODE_W;
+          const y1 = p.y + p.h / 2;
+          const x2 = n.x;
+          const y2 = n.y + n.h / 2;
+          const mx = x1 + COL_GAP / 2;
+          const dy = y2 - y1;
+          const r = Math.min(10, Math.abs(dy) / 2);
+          const s = dy < 0 ? -1 : 1;
+          if (x2 - mx < r || mx - x1 < r) {
+            // dragged somewhere the elbow cannot reach
+            const cx = (x1 + x2) / 2;
+            n.edgeEl.setAttribute('d', `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`);
+          } else if (r < 1) {
+            n.edgeEl.setAttribute('d', `M ${x1} ${y1} L ${x2} ${y2}`);
+          } else {
+            n.edgeEl.setAttribute('d', `M ${x1} ${y1} H ${mx - r} Q ${mx} ${y1} ${mx} ${y1 + s * r} V ${y2 - s * r} Q ${mx} ${y2} ${mx + r} ${y2} H ${x2}`);
+          }
+        } else {
+          const x1 = p.x + NODE_W / 2;
+          const y1 = p.y + p.h;
+          const x2 = n.x + NODE_W / 2;
+          const y2 = n.y;
+          const my = (y1 + y2) / 2;
+          n.edgeEl.setAttribute('d', `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`);
+        }
       }
     }
   }
 
-  applyTransform() {
+  applyTransform(animate) {
+    if (animate) {
+      this.world.addClass('rt-anim');
+      window.clearTimeout(this.animTimer);
+      this.animTimer = window.setTimeout(() => this.world.removeClass('rt-anim'), 220);
+    }
     this.world.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.zoom})`;
   }
 
+  /** Show the whole tree; if that would make it unreadable, show the root side at a readable zoom. */
   fit() {
-    if (this.nodes.size === 0) return;
+    if (this.visible.length === 0) return;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const n of this.nodes.values()) {
+    for (const n of this.visible) {
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + NODE_W);
-      maxY = Math.max(maxY, n.y + NODE_H);
+      maxY = Math.max(maxY, n.y + n.h);
     }
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    const pad = 48;
+    const pad = 40;
     const w = maxX - minX;
     const h = maxY - minY;
-    this.zoom = Math.max(0.2, Math.min(1, (rect.width - pad * 2) / w, (rect.height - pad * 2) / h));
-    this.pan.x = (rect.width - w * this.zoom) / 2 - minX * this.zoom;
-    this.pan.y = Math.max(pad, (rect.height - h * this.zoom) / 2) - minY * this.zoom;
+    const want = Math.min(1, (rect.width - pad * 2) / w, (rect.height - pad * 2) / h);
+    this.zoom = Math.max(MIN_FIT_ZOOM, want);
+    const z = this.zoom;
+    const root = this.selected || this.visible[0];
+    // Along each axis: centre the tree if it fits, otherwise keep the anchor node in view.
+    const along = (size, lo, len, anchor) => {
+      if (len * z <= size - pad * 2) return (size - len * z) / 2 - lo * z;
+      const centred = size / 2 - anchor * z;
+      return Math.min(pad - lo * z, Math.max(size - pad - (lo + len) * z, centred));
+    };
+    this.pan.x = along(rect.width, minX, w, root.x + NODE_W / 2);
+    this.pan.y = along(rect.height, minY, h, root.y + root.h / 2);
     this.autoFit = true;
     this.applyTransform();
+  }
+
+  /** Pan (not zoom) so the node is inside the canvas. */
+  ensureVisible(n, centre) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width === 0) return;
+    if (this.zoom < 0.5) this.zoom = 1;
+    const z = this.zoom;
+    const m = 32;
+    let { x, y } = this.pan;
+    if (centre) {
+      x = rect.width / 2 - (n.x + NODE_W / 2) * z;
+      y = rect.height / 2 - (n.y + n.h / 2) * z;
+    } else {
+      const l = n.x * z + x;
+      const t = n.y * z + y;
+      const r = l + NODE_W * z;
+      const b = t + n.h * z;
+      if (l < m) x += m - l;
+      else if (r > rect.width - m) x -= r - (rect.width - m);
+      if (t < m) y += m - t;
+      else if (b > rect.height - m) y -= b - (rect.height - m);
+    }
+    if (x === this.pan.x && y === this.pan.y) return;
+    this.pan.x = x;
+    this.pan.y = y;
+    this.autoFit = false;
+    this.applyTransform(true);
+  }
+
+  /** Select a node wherever it is: un-hide it if needed, then bring it into view. */
+  focusNode(path) {
+    let n = this.nodes.get(path);
+    if (!n) return;
+    const data = this.plugin.data;
+    let changed = false;
+    if (data.hideAbandoned) {
+      for (let p = n; p; p = p.parent) if (p.status === 'abandoned') { data.hideAbandoned = false; changed = true; break; }
+    }
+    for (let p = n.parent; p; p = p.parent) {
+      if (data.collapsed[p.path]) { delete data.collapsed[p.path]; changed = true; }
+    }
+    this.selectedPath = path;
+    if (changed) {
+      this.plugin.saveSoon();
+      this.refresh();
+      n = this.nodes.get(path);
+    } else {
+      this.select(n);
+    }
+    if (n && this.visible.includes(n)) this.ensureVisible(n);
+  }
+
+  /* ---------------- search ---------------- */
+
+  stepMatch(dir) {
+    if (this.matches.length === 0) return;
+    const len = this.matches.length;
+    this.matchIndex = ((this.matchIndex < 0 && dir < 0 ? 0 : this.matchIndex) + dir + len) % len;
+    const n = this.matches[this.matchIndex];
+    this.select(n);
+    this.ensureVisible(n);
+    this.renderChrome();
+  }
+
+  clearSearch() {
+    if (!this.query && !this.searchInput.value) return;
+    this.searchInput.value = '';
+    this.query = '';
+    this.matchIndex = -1;
+    this.refresh();
+  }
+
+  /* ---------------- popovers: next steps / legend ---------------- */
+
+  /** Nodes with a next step that are still alive, main line first. */
+  nextItems() {
+    const rank = { main: 0, exploring: 1, validated: 2 };
+    const dead = (n) => { for (let p = n; p; p = p.parent) if (p.status === 'abandoned') return true; return false; };
+    return [...this.nodes.values()]
+      .filter((n) => n.next && !dead(n))
+      .sort((a, b) => rank[a.status] - rank[b.status] || b.file.stat.mtime - a.file.stat.mtime);
+  }
+
+  togglePop(kind) {
+    if (this.pop === kind) this.closePop();
+    else { this.pop = kind; this.renderPop(); }
+  }
+
+  closePop() {
+    this.pop = null;
+    this.popEl.style.display = 'none';
+    this.popEl.empty();
+  }
+
+  renderPop() {
+    const el = this.popEl;
+    el.empty();
+    el.style.display = '';
+    el.className = `rt-pop rt-pop-${this.pop}`;
+    if (this.pop === 'next') {
+      const items = this.nextItems();
+      el.createDiv({ text: '下一步', cls: 'rt-pop-title' });
+      if (items.length === 0) {
+        el.createDiv({ cls: 'rt-pop-empty', text: '還沒有任何節點寫了下一步。選一個節點，在右邊的面板填上「下一步」，這裡就會變成你每天的待辦清單。' });
+        return;
+      }
+      for (const n of items) {
+        const row = el.createDiv({ cls: `rt-pop-row rt-type-${n.type}` });
+        row.createDiv({ text: n.next, cls: 'rt-pop-main' });
+        const sub = row.createDiv({ cls: 'rt-pop-sub' });
+        sub.createSpan({ text: TYPE_LABEL[n.type], cls: `rt-badge rt-type-${n.type}` });
+        sub.createSpan({ text: n.name });
+        row.addEventListener('click', () => { this.closePop(); this.focusNode(n.path); });
+      }
+      return;
+    }
+    el.createDiv({ text: '節點類型（由上層到下層）', cls: 'rt-pop-title' });
+    const types = el.createDiv({ cls: 'rt-help-types' });
+    for (const t of TYPES) types.createSpan({ text: TYPE_LABEL[t], cls: `rt-badge rt-type-${t}` });
+    el.createDiv({ text: '狀態', cls: 'rt-pop-title' });
+    const st = el.createDiv({ cls: 'rt-help-grid' });
+    for (const s of STATUSES) {
+      st.createSpan({ text: STATUS_ICON[s] || '·', cls: `rt-help-key rt-help-${s}` });
+      st.createSpan({ text: STATUS_LABEL[s] });
+    }
+    st.createSpan({ cls: 'rt-help-key' }).createSpan({ cls: 'rt-dot' });
+    st.createSpan({ text: '筆記還是空的' });
+    st.createSpan({ cls: 'rt-help-key' }).createSpan({ cls: 'rt-dot rt-dot-hollow' });
+    st.createSpan({ text: '有內容但還缺必填欄位' });
+    st.createSpan({ text: '▲ ▼ ?', cls: 'rt-help-key' });
+    st.createSpan({ text: '實驗結果支持／推翻假設／無法判斷' });
+    el.createDiv({ text: '操作', cls: 'rt-pop-title' });
+    const keys = el.createDiv({ cls: 'rt-help-grid' });
+    for (const [k, v] of SHORTCUTS) {
+      keys.createSpan({ text: k, cls: 'rt-help-key' });
+      keys.createSpan({ text: v });
+    }
+  }
+
+  showMoreMenu(e) {
+    const menu = new Menu();
+    menu.addItem((i) => i.setTitle('產生本週進度（meeting 用）').setIcon('calendar-check').onClick(() => this.generateProgress()));
+    menu.addItem((i) => i.setTitle('匯出論文大綱').setIcon('file-output').onClick(() => this.exportOutline()));
+    menu.addSeparator();
+    menu.addItem((i) => i.setTitle('AI 擷取所有缺欄位的節點').setIcon('sparkles').onClick(() => this.extractAllMissing()));
+    menu.addSeparator();
+    menu.addItem((i) => i.setTitle('全部展開').setIcon('chevrons-up-down').onClick(() => {
+      this.plugin.data.collapsed = {};
+      this.plugin.saveSoon();
+      this.refresh();
+    }));
+    menu.addItem((i) => i.setTitle('建立範例樹').setIcon('sprout').onClick(() => this.plugin.createSampleTree()));
+    menu.showAtMouseEvent(e);
+  }
+
+  /* ---------------- detail panel ---------------- */
+
+  renderDetail() {
+    const el = this.detailEl;
+    const n = this.selected;
+    if (!n) {
+      this.detailPath = null;
+      el.style.display = 'none';
+      el.empty();
+      return;
+    }
+    // Don't rebuild under the user's cursor while they are typing in the panel.
+    if (this.detailPath === n.path && el.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
+    this.detailPath = n.path;
+    el.empty();
+    el.style.display = '';
+
+    const head = el.createDiv({ cls: 'rt-detail-head' });
+    head.createSpan({ text: TYPE_LABEL[n.type], cls: `rt-badge rt-type-${n.type}` });
+    const tools = head.createDiv({ cls: 'rt-detail-tools' });
+    const open = tools.createEl('button', { text: '開啟筆記', cls: 'rt-detail-open', attr: { 'aria-label': '在右邊開啟這份筆記（也可以在節點上點兩下，或按 Enter）' } });
+    open.addEventListener('click', () => this.openNote(n.file));
+    iconButton(tools, 'more-horizontal', '更多操作', (e) => this.showNodeMenu(n, e));
+    iconButton(tools, 'x', '關閉', () => this.deselect());
+
+    el.createDiv({ text: n.name, cls: 'rt-detail-title' });
+
+    const seg = el.createDiv({ cls: 'rt-seg' });
+    for (const s of STATUSES) {
+      const b = seg.createEl('button', { cls: `rt-seg-btn rt-seg-${s}` + (n.status === s ? ' is-active' : '') });
+      setIcon(b.createSpan({ cls: 'rt-btn-icon' }), STATUS_LUCIDE[s]);
+      b.createSpan({ text: STATUS_LABEL[s] });
+      b.addEventListener('click', () => {
+        if (n.status === s) return;
+        if (s === 'abandoned') this.promptAbandon(n);
+        else this.setStatus(n, s);
+      });
+    }
+
+    if (n.status === 'abandoned') {
+      const box = el.createDiv({ cls: 'rt-detail-reason' });
+      box.createDiv({ text: '放棄原因', cls: 'rt-field-label' });
+      box.createDiv({ text: n.reason || '（沒有寫）' });
+    } else {
+      const box = el.createDiv({ cls: 'rt-field' });
+      box.createDiv({ text: '下一步', cls: 'rt-field-label' });
+      const input = box.createEl('textarea', { cls: 'rt-next-input', attr: { rows: '2', placeholder: '接下來要做什麼？（Enter 儲存）' } });
+      input.value = n.next;
+      const save = () => { if (input.value.trim() !== n.next) this.setNext(n, input.value); };
+      input.addEventListener('blur', save);
+      input.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); input.blur(); this.canvas.focus({ preventScroll: true }); }
+      });
+    }
+
+    for (const f of FIELDS[n.type]) {
+      const v = n.fm[f.key];
+      const box = el.createDiv({ cls: 'rt-field' });
+      box.createDiv({ text: f.label, cls: 'rt-field-label' });
+      if (!hasValue(v)) {
+        box.createDiv({ text: f.required ? '未填（必填）' : '未填', cls: 'rt-field-empty' + (f.required ? ' rt-field-missing' : '') });
+      } else if (f.list) {
+        const ul = box.createEl('ul', { cls: 'rt-field-list' });
+        for (const item of asArray(v)) ul.createEl('li', { text: String(item) });
+      } else if (f.key === 'verdict') {
+        box.createDiv({ text: `${VERDICT_ICON[v] || ''} ${VERDICT_LABEL[v] || v}`, cls: `rt-verdict-${v}` });
+      } else if (f.key === 'direction') {
+        box.createDiv({ text: v === 'higher' ? '越大越好' : v === 'lower' ? '越小越好' : String(v) });
+      } else {
+        box.createDiv({ text: String(v) });
+      }
+    }
+    if (n.empty || n.missing.length) {
+      const hint = el.createDiv({ cls: 'rt-detail-hint' });
+      if (n.empty) {
+        hint.createSpan({ text: '筆記還是空的。先在筆記裡用自己的話寫，再讓 AI 把欄位擷取出來。' });
+      } else {
+        hint.createSpan({ text: '欄位可以直接在筆記的 frontmatter 填，或讓 AI 從筆記內容擷取。' });
+        const b = hint.createEl('button', { text: 'AI 擷取欄位' });
+        b.addEventListener('click', () => this.extractNodes([n]));
+      }
+    }
+
+    const src = el.createDiv({ cls: 'rt-field' });
+    src.createDiv({ text: `資源${n.sources.length ? `（${n.sources.length}）` : ''}`, cls: 'rt-field-label' });
+    if (n.sources.length === 0) {
+      src.createDiv({ text: '從檔案總管把 PDF 或筆記拖到節點上', cls: 'rt-field-empty' });
+    }
+    for (const s of n.sources) {
+      const a = src.createDiv({ cls: 'rt-source' });
+      setIcon(a.createSpan({ cls: 'rt-btn-icon' }), 'paperclip');
+      a.createSpan({ text: s.replace(/^\[\[|\]\]$/g, '') });
+      a.addEventListener('click', () => this.openSource(n, s));
+    }
+
+    const meta = el.createDiv({ cls: 'rt-detail-meta' });
+    meta.createSpan({ text: `論文段落：${n.hasDraft ? '已寫' : '未寫'}`, cls: n.hasDraft ? 'rt-meta-ok' : '' });
+    meta.createSpan({ text: `建立 ${window.moment(n.file.stat.ctime).format('YYYY-MM-DD')}` });
+    if (n.statusDate) meta.createSpan({ text: `${STATUS_LABEL[n.status]} ${n.statusDate}` });
   }
 
   /* ---------------- pointer interaction ---------------- */
@@ -544,8 +1134,9 @@ class ResearchTreeView extends ItemView {
 
   onPointerDown(e) {
     if (e.button !== 0) return;
-    if (e.target instanceof Element && e.target.closest('.rt-add, .rt-empty')) return;
+    if (e.target instanceof Element && e.target.closest('.rt-edge-btn, .rt-fold-btn, .rt-empty, .rt-controls, .rt-pop')) return;
     const node = this.nodeFromEvent(e);
+    this.canvas.focus({ preventScroll: true });
     this.canvas.setPointerCapture(e.pointerId);
     if (node) {
       const exclude = new Set();
@@ -556,7 +1147,7 @@ class ResearchTreeView extends ItemView {
         odx: node.off.dx, ody: node.off.dy, moved: false, target: null,
       };
     } else {
-      this.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, px: this.pan.x, py: this.pan.y };
+      this.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, px: this.pan.x, py: this.pan.y, moved: false };
       this.canvas.addClass('rt-panning');
     }
   }
@@ -566,14 +1157,15 @@ class ResearchTreeView extends ItemView {
     if (!d) return;
     const dx = e.clientX - d.sx;
     const dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
     if (d.kind === 'pan') {
+      d.moved = true;
       this.autoFit = false;
       this.pan.x = d.px + dx;
       this.pan.y = d.py + dy;
       this.applyTransform();
       return;
     }
-    if (!d.moved && Math.hypot(dx, dy) < 4) return;
     if (!d.moved) {
       d.moved = true;
       d.node.el.addClass('rt-dragging');
@@ -584,9 +1176,9 @@ class ResearchTreeView extends ItemView {
 
     const p = this.toWorld(e);
     let target = null;
-    for (const n of this.nodes.values()) {
+    for (const n of this.visible) {
       if (d.exclude.has(n)) continue;
-      if (p.x >= n.x && p.x <= n.x + NODE_W && p.y >= n.y && p.y <= n.y + NODE_H) { target = n; break; }
+      if (p.x >= n.x && p.x <= n.x + NODE_W && p.y >= n.y && p.y <= n.y + n.h) { target = n; break; }
     }
     if (target !== d.target) {
       if (d.target) d.target.el.removeClass('rt-drop-ok', 'rt-drop-bad');
@@ -605,15 +1197,20 @@ class ResearchTreeView extends ItemView {
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     this.canvas.removeClass('rt-panning');
 
-    if (d.kind === 'node') {
+    if (d.kind === 'pan') {
+      if (!d.moved && !cancelled) this.deselect();
+    } else {
       const node = d.node;
       node.el.removeClass('rt-dragging');
       if (d.target) d.target.el.removeClass('rt-drop-ok', 'rt-drop-bad');
 
       if (!d.moved) {
         if (!cancelled) {
+          const now = Date.now();
+          const dbl = this.lastClick.path === node.path && now - this.lastClick.t < 400;
+          this.lastClick = { path: dbl ? null : node.path, t: now };
           this.select(node);
-          this.openNote(node.file);
+          if (dbl) this.openNote(node.file);
         }
       } else if (cancelled) {
         this.restoreOffset(node, d);
@@ -636,6 +1233,7 @@ class ResearchTreeView extends ItemView {
       } else {
         this.plugin.data.offsets[node.path] = node.off;
         this.plugin.saveSoon();
+        this.renderChrome();
       }
     }
 
@@ -652,22 +1250,23 @@ class ResearchTreeView extends ItemView {
   }
 
   /** Zoom by `factor`, keeping the canvas point (cx, cy) fixed on screen. */
-  zoomAt(cx, cy, factor) {
+  zoomAt(cx, cy, factor, animate) {
     const wx = (cx - this.pan.x) / this.zoom;
     const wy = (cy - this.pan.y) / this.zoom;
     this.zoom = Math.max(0.2, Math.min(2.5, this.zoom * factor));
     this.pan.x = cx - wx * this.zoom;
     this.pan.y = cy - wy * this.zoom;
     this.autoFit = false;
-    this.applyTransform();
+    this.applyTransform(animate);
   }
 
   zoomBy(factor) {
     const rect = this.canvas.getBoundingClientRect();
-    this.zoomAt(rect.width / 2, rect.height / 2, factor);
+    this.zoomAt(rect.width / 2, rect.height / 2, factor, true);
   }
 
   onWheel(e) {
+    if (e.target instanceof Element && e.target.closest('.rt-pop')) return; // let the popover scroll
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
       const rect = this.canvas.getBoundingClientRect();
@@ -680,11 +1279,103 @@ class ResearchTreeView extends ItemView {
     this.applyTransform();
   }
 
+  toggleDirection() {
+    const data = this.plugin.data;
+    data.direction = this.horiz ? 'v' : 'h';
+    data.offsets = {}; // manual positions only make sense in the direction they were made in
+    this.plugin.saveSoon();
+    this.needsFit = true;
+    this.refresh();
+  }
+
+  /* ---------------- keyboard ---------------- */
+
+  onKeyDown(e) {
+    if (e.isComposing || e.target !== this.canvas) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.key === '/' || (mod && e.key.toLowerCase() === 'f')) {
+      e.preventDefault();
+      this.searchInput.focus();
+      this.searchInput.select();
+      return;
+    }
+    if (mod || e.altKey) return;
+    const arrows = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+    const n = this.selected;
+    if (arrows[e.key]) {
+      e.preventDefault();
+      if (!n) {
+        if (this.visible[0]) this.moveTo(this.visible[0]);
+        return;
+      }
+      // Map the key onto tree directions for the current layout.
+      const h = this.horiz;
+      const dir = arrows[e.key];
+      const rel = h
+        ? { left: 'parent', right: 'child', up: 'prev', down: 'next' }[dir]
+        : { up: 'parent', down: 'child', left: 'prev', right: 'next' }[dir];
+      if (rel === 'parent') {
+        if (n.parent && this.visible.includes(n.parent)) this.moveTo(n.parent);
+      } else if (rel === 'child') {
+        if (n.collapsed) this.toggleCollapse(n);
+        else if (n.kids.length) this.moveTo(n.kids.find((c) => c.status === 'main' || c.status === 'validated') || n.kids[0]);
+      } else {
+        const pos = (m) => (h ? m.y : m.x);
+        const row = this.visible.filter((m) => m.depth === n.depth).sort((a, b) => pos(a) - pos(b));
+        const m = row[row.indexOf(n) + (rel === 'next' ? 1 : -1)];
+        if (m) this.moveTo(m);
+      }
+      return;
+    }
+    if (!n) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.openNote(n.file);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      if (childTypesOf(n.type).length) this.addChildFlow(n, null);
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      this.toggleCollapse(n);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      this.promptDelete(n);
+    }
+  }
+
+  /** Escape backs out one step at a time: field -> popover -> search -> selection. */
+  onEscape() {
+    const a = document.activeElement;
+    const inField = a instanceof HTMLElement && this.contentEl.contains(a) && a.matches('input, textarea, select');
+    this.canvas.focus({ preventScroll: true });
+    if (a && a.classList.contains('rt-next-input')) {
+      const n = this.selected;
+      a.value = n ? n.next : ''; // discard the edit
+      return;
+    }
+    if (a === this.searchInput) { this.clearSearch(); return; }
+    if (inField) return;
+    if (this.pop) this.closePop();
+    else if (this.query) this.clearSearch();
+    else this.deselect();
+  }
+
+  moveTo(n) {
+    this.select(n);
+    this.ensureVisible(n);
+  }
+
+  /* ---------------- menus & selection ---------------- */
+
   onContextMenu(e) {
     const node = this.nodeFromEvent(e);
     if (!node) return;
     e.preventDefault();
     this.select(node);
+    this.showNodeMenu(node, e);
+  }
+
+  showNodeMenu(node, e) {
     const menu = new Menu();
 
     menu.addItem((i) => i.setTitle('開啟筆記').setIcon('file-text').onClick(() => this.openNote(node.file)));
@@ -694,24 +1385,32 @@ class ResearchTreeView extends ItemView {
         .setIcon('plus')
         .onClick(() => this.promptCreate(t, node)));
     }
-
+    if (node.status !== 'abandoned') {
+      menu.addItem((i) => i.setTitle(node.next ? '修改下一步…' : '設定下一步…').setIcon('arrow-right').onClick(() => this.promptNext(node)));
+    }
+    if (node.children.length) {
+      menu.addItem((i) => i
+        .setTitle(this.plugin.data.collapsed[node.path] ? '展開子樹' : '摺疊子樹')
+        .setIcon(this.plugin.data.collapsed[node.path] ? 'chevrons-up-down' : 'chevrons-down-up')
+        .onClick(() => this.toggleCollapse(node)));
+    }
     menu.addItem((i) => i.setTitle('AI 擷取欄位').setIcon('sparkles').onClick(() => this.extractNodes([node])));
 
     menu.addSeparator();
-    const statusItem = (status, title, icon) => {
+    const statusItem = (status, title) => {
       menu.addItem((i) => i
         .setTitle(title)
-        .setIcon(icon)
+        .setIcon(STATUS_LUCIDE[status])
         .setChecked(node.status === status)
         .onClick(() => {
           if (status === 'abandoned') this.promptAbandon(node);
           else this.setStatus(node, status);
         }));
     };
-    statusItem('main', '設為主線', 'star');
-    statusItem('exploring', '設為探索中', 'search');
-    statusItem('validated', '設為已驗證', 'check');
-    statusItem('abandoned', '放棄這個分支…', 'x');
+    statusItem('main', '設為主線');
+    statusItem('exploring', '設為探索中');
+    statusItem('validated', '設為已驗證');
+    statusItem('abandoned', '放棄這個分支…');
 
     if (node.sources.length) {
       menu.addSeparator();
@@ -723,22 +1422,88 @@ class ResearchTreeView extends ItemView {
       }
     }
 
+    menu.addSeparator();
+    menu.addItem((i) => i.setTitle('重新命名…').setIcon('pencil').onClick(() => this.promptRename(node)));
     if (node.off.dx !== 0 || node.off.dy !== 0) {
-      menu.addSeparator();
       menu.addItem((i) => i.setTitle('重設這個節點的位置').setIcon('rotate-ccw').onClick(() => {
         delete this.plugin.data.offsets[node.path];
         this.plugin.saveSoon();
         this.refresh();
       }));
     }
+    menu.addItem((i) => {
+      i.setTitle('刪除…').setIcon('trash-2').onClick(() => this.promptDelete(node));
+      if (typeof i.setWarning === 'function') i.setWarning(true);
+    });
 
     menu.showAtMouseEvent(e);
   }
 
   select(node) {
     this.selectedPath = node.path;
-    for (const n of this.nodes.values()) {
+    for (const n of this.visible) {
       if (n.el) n.el.toggleClass('rt-selected', n === node);
+    }
+    this.renderDetail();
+  }
+
+  deselect() {
+    if (!this.selectedPath) return;
+    this.selectedPath = null;
+    for (const n of this.visible) if (n.el) n.el.removeClass('rt-selected');
+    this.renderDetail();
+  }
+
+  toggleCollapse(node) {
+    if (node.children.length === 0) return;
+    const c = this.plugin.data.collapsed;
+    if (c[node.path]) delete c[node.path];
+    else c[node.path] = true;
+    this.plugin.saveSoon();
+    this.refresh();
+    const n = this.nodes.get(node.path);
+    if (n && this.visible.includes(n)) this.ensureVisible(n);
+  }
+
+  /* ---------------- projects ---------------- */
+
+  onProjectChange() {
+    const v = this.projectSel.value;
+    if (v === '\u0000new') {
+      this.projectSel.value = this.plugin.data.project;
+      new TextPromptModal(this.app, {
+        title: '新增專案',
+        hint: '一個專案是節點資料夾底下的一個子資料夾，例如你的論文題目、一門課的期末專題，或一篇想拆解的 paper。',
+        placeholder: '專案名稱',
+        submitText: '新增',
+        onSubmit: (name) => this.createProject(name),
+      }).open();
+      return;
+    }
+    this.setProject(v);
+  }
+
+  setProject(name) {
+    this.plugin.data.project = name;
+    this.plugin.saveSoon();
+    this.selectedPath = null;
+    this.projectKey = null;
+    this.needsFit = true;
+    this.refresh();
+  }
+
+  async createProject(rawName) {
+    const name = sanitizeName(rawName);
+    if (!name) return;
+    try {
+      const root = this.rootFolder;
+      if (!this.app.vault.getAbstractFileByPath(root)) await this.app.vault.createFolder(root);
+      const path = normalizePath(`${root}/${name}`);
+      if (!this.app.vault.getAbstractFileByPath(path)) await this.app.vault.createFolder(path);
+      this.setProject(name);
+    } catch (err) {
+      console.error('[research-tree] createProject failed', err);
+      new Notice(`新增專案失敗：${err.message || err}`);
     }
   }
 
@@ -776,7 +1541,12 @@ class ResearchTreeView extends ItemView {
     for (const t of types) {
       menu.addItem((i) => i.setTitle(`新增 ${TYPE_LABEL[t]}`).onClick(() => this.promptCreate(t, node)));
     }
-    menu.showAtMouseEvent(evt);
+    if (evt) {
+      menu.showAtMouseEvent(evt);
+    } else {
+      const r = node.el.getBoundingClientRect();
+      menu.showAtPosition({ x: r.right, y: r.top + r.height / 2 });
+    }
   }
 
   promptCreate(type, parent) {
@@ -796,9 +1566,7 @@ class ResearchTreeView extends ItemView {
       return;
     }
     try {
-      const folder = parent && parent.file.parent
-        ? parent.file.parent.path
-        : normalizePath(this.plugin.data.folder || DEFAULT_DATA.folder);
+      const folder = parent && parent.file.parent ? parent.file.parent.path : this.projectFolder;
       if (!this.app.vault.getAbstractFileByPath(folder)) {
         await this.app.vault.createFolder(folder);
       }
@@ -811,14 +1579,74 @@ class ResearchTreeView extends ItemView {
       if (parent) {
         const link = this.app.metadataCache.fileToLinktext(parent.file, path);
         lines.push(`parent: ${JSON.stringify(`[[${link}]]`)}`);
+        if (this.plugin.data.collapsed[parent.path]) {
+          delete this.plugin.data.collapsed[parent.path];
+          this.plugin.saveSoon();
+        }
       }
-      lines.push('status: exploring', '---', '', '## 研究筆記', `%% ${TYPE_HINT[type]} %%`, '', '', '## 論文段落', '');
+      lines.push('status: exploring', '---', '', '## 研究筆記', `%% ${TYPE_HINT[type]} %%`, '', '', `## ${DRAFT_HEADING}`, '');
       const file = await this.app.vault.create(path, lines.join('\n'));
       this.selectedPath = file.path;
+      this.revealPath = file.path;
       await this.openNote(file);
     } catch (err) {
       console.error('[research-tree] createNode failed', err);
       new Notice(`新增節點失敗：${err.message || err}`);
+    }
+  }
+
+  promptRename(node) {
+    new TextPromptModal(this.app, {
+      title: '重新命名',
+      hint: '筆記檔名會一起改，其他筆記連到它的連結會自動更新。',
+      value: node.name,
+      submitText: '重新命名',
+      onSubmit: (name) => this.renameNode(node, name),
+    }).open();
+  }
+
+  async renameNode(node, rawName) {
+    const name = sanitizeName(rawName);
+    if (!name || name === node.name) return;
+    const dir = node.file.parent ? node.file.parent.path : '';
+    const path = normalizePath(`${dir}/${name}.md`);
+    if (this.app.vault.getAbstractFileByPath(path)) {
+      new Notice(`已經有同名的筆記：${name}`);
+      return;
+    }
+    try {
+      await this.app.fileManager.renameFile(node.file, path);
+    } catch (err) {
+      console.error('[research-tree] rename failed', err);
+      new Notice(`重新命名失敗：${err.message || err}`);
+    }
+  }
+
+  promptDelete(node) {
+    const all = [];
+    const walk = (n) => { all.push(n); n.children.forEach(walk); };
+    walk(node);
+    new ConfirmModal(this.app, {
+      title: `刪除「${node.name}」`,
+      message: (all.length > 1
+        ? `底下的 ${all.length - 1} 個子節點也會一起刪除，共 ${all.length} 份筆記。`
+        : '這份筆記會被刪除。')
+        + '檔案會移到垃圾桶，可以救回來。如果只是這條路走不通，建議改用「放棄這個分支」，把原因留下來當 negative result。',
+      submitText: all.length > 1 ? `刪除 ${all.length} 份筆記` : '刪除',
+      onSubmit: () => this.deleteNodes(all),
+    }).open();
+  }
+
+  async deleteNodes(nodes) {
+    try {
+      for (const n of nodes.slice().reverse()) {
+        if (typeof this.app.fileManager.trashFile === 'function') await this.app.fileManager.trashFile(n.file);
+        else await this.app.vault.trash(n.file, true);
+      }
+      new Notice(nodes.length > 1 ? `已刪除 ${nodes.length} 份筆記（在垃圾桶裡）` : `已刪除「${nodes[0].name}」（在垃圾桶裡）`);
+    } catch (err) {
+      console.error('[research-tree] delete failed', err);
+      new Notice(`刪除失敗：${err.message || err}`);
     }
   }
 
@@ -827,6 +1655,7 @@ class ResearchTreeView extends ItemView {
       title: `放棄「${node.name}」`,
       hint: '為什麼走不通？一句話就好。這句話之後就是你的 negative result 紀錄。',
       placeholder: '例如：存取樣式不規則，prefetch 準確率太低',
+      value: node.reason,
       multiline: true,
       submitText: '放棄這個分支',
       onSubmit: (reason) => this.setStatus(node, 'abandoned', reason),
@@ -835,8 +1664,10 @@ class ResearchTreeView extends ItemView {
 
   async setStatus(node, status, reason) {
     try {
+      const date = today();
       await this.app.fileManager.processFrontMatter(node.file, (fm) => {
         fm.status = status;
+        fm.status_date = date;
         if (status === 'abandoned') fm.reason = reason || '';
         else delete fm.reason;
       });
@@ -844,13 +1675,38 @@ class ResearchTreeView extends ItemView {
         // A main-line node implies the path above it is the main line too.
         for (let p = node.parent; p; p = p.parent) {
           if (p.status === 'exploring') {
-            await this.app.fileManager.processFrontMatter(p.file, (fm) => { fm.status = 'main'; });
+            await this.app.fileManager.processFrontMatter(p.file, (fm) => { fm.status = 'main'; fm.status_date = date; });
           }
         }
       }
     } catch (err) {
       console.error('[research-tree] setStatus failed', err);
       new Notice(`更新狀態失敗：${err.message || err}`);
+    }
+  }
+
+  promptNext(node) {
+    new TextPromptModal(this.app, {
+      title: `「${node.name}」的下一步`,
+      hint: '接下來要做的一件具體的事。留空會清除。',
+      placeholder: '例如：把 batch size 掃過 8/16/32，看結果是否一致',
+      value: node.next,
+      allowEmpty: true,
+      submitText: '儲存',
+      onSubmit: (text) => this.setNext(node, text),
+    }).open();
+  }
+
+  async setNext(node, text) {
+    const v = text.replace(/\s+/g, ' ').trim();
+    try {
+      await this.app.fileManager.processFrontMatter(node.file, (fm) => {
+        if (v) fm.next = v;
+        else delete fm.next;
+      });
+    } catch (err) {
+      console.error('[research-tree] setNext failed', err);
+      new Notice(`儲存下一步失敗：${err.message || err}`);
     }
   }
 
@@ -867,6 +1723,160 @@ class ResearchTreeView extends ItemView {
       this.refresh();
     }
   }
+
+  /* ---------------- generated notes: weekly progress / paper outline ---------------- */
+
+  async writeGenerated(sub, base, content) {
+    const dir = normalizePath(`${this.projectFolder}/${sub}`);
+    const vault = this.app.vault;
+    if (!vault.getAbstractFileByPath(this.projectFolder)) await vault.createFolder(this.projectFolder);
+    if (!vault.getAbstractFileByPath(dir)) await vault.createFolder(dir);
+    let path = normalizePath(`${dir}/${base}.md`);
+    for (let i = 2; vault.getAbstractFileByPath(path); i++) path = normalizePath(`${dir}/${base} (${i}).md`);
+    const file = await vault.create(path, content);
+    await this.app.workspace.getLeaf('tab').openFile(file);
+    return file;
+  }
+
+  /** Nodes in tree order, skipping abandoned branches. */
+  aliveNodes() {
+    const out = [];
+    const walk = (n, depth) => {
+      if (n.status === 'abandoned') return;
+      out.push([n, depth]);
+      n.children.forEach((c) => walk(c, depth + 1));
+    };
+    this.roots.forEach((r) => walk(r, 0));
+    return out;
+  }
+
+  async generateProgress() {
+    if (this.nodes.size === 0) {
+      new Notice('目前沒有節點，沒有進度可以整理');
+      return;
+    }
+    try {
+      const days = Math.max(1, Number(this.plugin.data.progressDays) || 7);
+      const m = window.moment;
+      const from = m().startOf('day').subtract(days - 1, 'days');
+      const fromStr = from.format('YYYY-MM-DD');
+      const inWin = (d) => Boolean(d) && d >= fromStr;
+      const created = (n) => m(n.file.stat.ctime).format('YYYY-MM-DD');
+      const link = (n) => `[[${n.name}]]`;
+      const all = [...this.nodes.values()];
+      const none = '（這段期間沒有）';
+      const L = [];
+
+      L.push(`# 研究進度 ${fromStr} ～ ${today()}`, '');
+      const cnt = (s) => all.filter((n) => n.status === s).length;
+      L.push(`${this.plugin.data.project ? `專案：${this.plugin.data.project}　` : ''}共 ${all.length} 個節點：主線 ${cnt('main')}、已驗證 ${cnt('validated')}、探索中 ${cnt('exploring')}、已放棄 ${cnt('abandoned')}`, '');
+
+      L.push('## 目前的主線', '');
+      const main = this.aliveNodes().filter(([n]) => n.status === 'main' || n.status === 'validated');
+      if (main.length === 0) L.push('（還沒有設定主線。在節點上按右鍵 →「設為主線」）');
+      for (const [n, depth] of main) {
+        L.push(`${'  '.repeat(depth)}- **${TYPE_LABEL[n.type]}** ${link(n)}${n.status === 'validated' ? ' ✓' : ''}`);
+      }
+      L.push('');
+
+      L.push('## 這段期間的進展', '', '### 實驗結果', '');
+      const exps = all.filter((n) => n.type === 'experiment' && hasValue(n.fm.result) && (inWin(n.statusDate) || inWin(created(n))));
+      if (exps.length === 0) L.push(none);
+      for (const n of exps) {
+        L.push(`- ${n.verdict ? VERDICT_ICON[n.verdict] + ' ' : ''}${link(n)}${n.parent ? `（驗證 ${link(n.parent)}）` : ''}：${n.fm.result}`);
+      }
+      L.push('', '### 狀態變更', '');
+      const changed = all.filter((n) => inWin(n.statusDate) && n.status !== 'exploring');
+      if (changed.length === 0) L.push(none);
+      for (const n of changed) {
+        const what = { main: '★ 設為主線', validated: '✓ 已驗證', abandoned: '✗ 放棄' }[n.status];
+        L.push(`- ${what}：${link(n)}${n.status === 'abandoned' ? `。原因：${n.reason || '（沒有寫）'}` : ''}`);
+      }
+      L.push('', '### 新增的節點', '');
+      const added = all.filter((n) => inWin(created(n)));
+      if (added.length === 0) L.push(none);
+      for (const n of added) L.push(`- ${TYPE_LABEL[n.type]}：${link(n)}`);
+      L.push('');
+
+      L.push('## 下一步', '');
+      const todo = this.nextItems();
+      if (todo.length === 0) L.push('（還沒有任何節點寫了下一步）');
+      for (const n of todo) L.push(`- [ ] ${n.next}（${link(n)}）`);
+      L.push('', '## 想跟老師討論的問題', '', '- ', '');
+
+      await this.writeGenerated(PROGRESS_FOLDER, today(), L.join('\n'));
+    } catch (err) {
+      console.error('[research-tree] generateProgress failed', err);
+      new Notice(`產生進度失敗：${err.message || err}`);
+    }
+  }
+
+  async exportOutline() {
+    const alive = this.aliveNodes();
+    const strong = (n) => n.status === 'main' || n.status === 'validated';
+    // Main line, plus experiments that already have a result even if nobody marked them.
+    const picked = alive.filter(([n]) => strong(n) || (n.type === 'experiment' && hasValue(n.fm.result) && n.parent && strong(n.parent)));
+    if (picked.length === 0) {
+      new Notice('還沒有主線可以匯出。先在要寫進論文的節點上按右鍵 →「設為主線」');
+      return;
+    }
+    try {
+      const drafts = new Map();
+      for (const [n] of picked) drafts.set(n, draftSection(await this.app.vault.cachedRead(n.file)));
+      const written = picked.filter(([n]) => drafts.get(n)).length;
+      const L = [];
+      const title = this.plugin.data.project || (this.roots[0] && this.roots[0].name) || '研究樹';
+      L.push(`# 論文大綱：${title}`, '');
+      L.push(`> 由研究樹產生於 ${today()}。主線上有 ${picked.length} 個節點，其中 ${written} 個已經寫了「${DRAFT_HEADING}」。`);
+      L.push(`> 每一節的內容來自該節點筆記的「## ${DRAFT_HEADING}」；還沒寫的會列出欄位重點並標示待寫。`, '');
+
+      const entry = (n, level, label) => {
+        L.push(`${'#'.repeat(Math.min(6, level))} ${label ? label + '：' : ''}${n.name}`, '');
+        const d = drafts.get(n);
+        if (d) {
+          L.push(d, '');
+        } else {
+          L.push(`> [!todo] 待寫（筆記：[[${n.name}]]）`);
+          const lines = n.summary ? n.summary.split('\n') : ['（這個節點還沒有欄位，先寫研究筆記）'];
+          for (const s of lines) L.push(`> - ${s}`);
+          L.push('');
+        }
+        if (n.sources.length) L.push(`參考：${n.sources.join('、')}`, '');
+      };
+      const of = (...types) => picked.filter(([n]) => types.includes(n.type)).map(([n]) => n);
+
+      L.push('## 1. Introduction', '');
+      for (const n of of('motivation')) entry(n, 3);
+      L.push('## 2. Problem Setting', '');
+      for (const n of of('constraint', 'objective')) entry(n, 3, n.type === 'constraint' ? '限制' : '目標');
+      L.push('## 3. Method', '');
+      const mdepth = (n) => { let d = 0; for (let p = n.parent; p && p.type === 'method'; p = p.parent) d++; return d; };
+      for (const n of of('method')) entry(n, 3 + mdepth(n));
+      L.push('## 4. Experiments', '');
+      for (const n of of('experiment')) {
+        entry(n, 3);
+        if (n.parent) L.push(`驗證的方法：[[${n.parent.name}]]${n.verdict ? `（${VERDICT_LABEL[n.verdict]}）` : ''}`, '');
+      }
+
+      const dropped = [...this.nodes.values()].filter((n) => n.status === 'abandoned');
+      if (dropped.length) {
+        L.push('## 5. Negative Results', '', '走不通的路，可以寫進 Discussion 或 Related Work 的比較。', '');
+        for (const n of dropped) {
+          L.push(`- **${TYPE_LABEL[n.type]}：[[${n.name}]]**。${n.reason || '（沒有寫放棄原因）'}`);
+          for (const c of n.children) {
+            if (c.type === 'experiment' && hasValue(c.fm.result)) L.push(`  - 實驗 [[${c.name}]]：${c.fm.result}`);
+          }
+        }
+        L.push('');
+      }
+      await this.writeGenerated(EXPORT_FOLDER, `論文大綱 ${today()}`, L.join('\n'));
+    } catch (err) {
+      console.error('[research-tree] exportOutline failed', err);
+      new Notice(`匯出論文大綱失敗：${err.message || err}`);
+    }
+  }
+
+  /* ---------------- AI extraction ---------------- */
 
   extractAllMissing() {
     const targets = [...this.nodes.values()].filter((n) => !n.empty && n.missing.length);
@@ -976,6 +1986,17 @@ class ResearchTreeSettingTab extends PluginSettingTab {
           await this.plugin.saveData(this.plugin.data);
           this.plugin.refreshViews();
         }));
+    new Setting(containerEl)
+      .setName('進度摘要涵蓋的天數')
+      .setDesc('「產生本週進度」會整理最近幾天的變動。每週 meeting 一次就用 7。')
+      .addText((t) => t
+        .setPlaceholder('7')
+        .setValue(String(this.plugin.data.progressDays))
+        .onChange(async (v) => {
+          const n = parseInt(v, 10);
+          this.plugin.data.progressDays = n > 0 ? n : DEFAULT_DATA.progressDays;
+          await this.plugin.saveData(this.plugin.data);
+        }));
 
     containerEl.createEl('h3', { text: 'AI 擷取欄位' });
     containerEl.createEl('p', {
@@ -1012,13 +2033,25 @@ class ResearchTreeSettingTab extends PluginSettingTab {
 module.exports = class ResearchTreePlugin extends Plugin {
   async onload() {
     this.data = Object.assign({}, DEFAULT_DATA, await this.loadData());
-    if (!this.data.offsets || typeof this.data.offsets !== 'object') this.data.offsets = {};
+    for (const k of ['offsets', 'collapsed']) {
+      if (!this.data[k] || typeof this.data[k] !== 'object') this.data[k] = {};
+    }
     this.busy = new Set();
 
     this.registerView(VIEW_TYPE, (leaf) => new ResearchTreeView(leaf, this));
     this.addRibbonIcon('network', '開啟研究樹', () => this.activateView());
     this.addCommand({ id: 'open', name: '開啟研究樹', callback: () => this.activateView() });
     this.addCommand({ id: 'create-sample', name: '建立範例樹', callback: () => this.createSampleTree() });
+    this.addCommand({
+      id: 'weekly-progress',
+      name: '產生本週進度',
+      callback: async () => { const v = await this.activateView(); if (v) v.generateProgress(); },
+    });
+    this.addCommand({
+      id: 'export-outline',
+      name: '匯出論文大綱',
+      callback: async () => { const v = await this.activateView(); if (v) v.exportOutline(); },
+    });
     this.addCommand({
       id: 'extract-active',
       name: 'AI 擷取目前筆記的欄位',
@@ -1040,17 +2073,33 @@ module.exports = class ResearchTreePlugin extends Plugin {
     const soon = () => this.refreshSoon();
     this.registerEvent(this.app.metadataCache.on('changed', soon));
     this.registerEvent(this.app.metadataCache.on('resolved', soon));
+    // Per-node state in data.json is keyed by path: keep it in step with the vault.
+    const keyed = ['offsets', 'collapsed'];
     this.registerEvent(this.app.vault.on('delete', (f) => {
-      if (this.data.offsets[f.path]) {
-        delete this.data.offsets[f.path];
-        this.saveSoon();
+      for (const k of keyed) {
+        if (this.data[k][f.path]) {
+          delete this.data[k][f.path];
+          this.saveSoon();
+        }
       }
       soon();
     }));
     this.registerEvent(this.app.vault.on('rename', (f, oldPath) => {
-      if (this.data.offsets[oldPath]) {
-        this.data.offsets[f.path] = this.data.offsets[oldPath];
-        delete this.data.offsets[oldPath];
+      for (const k of keyed) {
+        if (this.data[k][oldPath]) {
+          this.data[k][f.path] = this.data[k][oldPath];
+          delete this.data[k][oldPath];
+          this.saveSoon();
+        }
+      }
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        const v = leaf.view;
+        if (v instanceof ResearchTreeView && v.selectedPath === oldPath) v.selectedPath = f.path;
+      }
+      // A renamed project folder: follow it instead of falling back to "all projects".
+      const root = normalizePath(this.data.folder || DEFAULT_DATA.folder);
+      if (this.data.project && oldPath === `${root}/${this.data.project}` && f.path.startsWith(root + '/')) {
+        this.data.project = f.path.slice(root.length + 1).split('/')[0];
         this.saveSoon();
       }
       soon();
@@ -1067,25 +2116,32 @@ module.exports = class ResearchTreePlugin extends Plugin {
     const vault = this.app.vault;
     const root = normalizePath(this.data.folder || DEFAULT_DATA.folder);
     const folder = normalizePath(`${root}/範例`);
+    const show = async () => {
+      this.data.project = '範例';
+      this.saveSoon();
+      const v = await this.activateView();
+      if (v) { v.projectKey = null; v.needsFit = true; v.refresh(); }
+    };
     if (vault.getAbstractFileByPath(folder)) {
       new Notice(`「${folder}」已經存在，沒有重複建立`);
-      await this.activateView();
+      await show();
       return;
     }
     try {
       if (!vault.getAbstractFileByPath(root)) await vault.createFolder(root);
       await vault.createFolder(folder);
-      for (const [name, type, parent, status, reason, note] of SAMPLE) {
+      for (const [name, type, parent, status, reason, note, next] of SAMPLE) {
         const lines = ['---', `type: ${type}`];
         if (parent !== null) lines.push(`parent: ${JSON.stringify(`[[${SAMPLE[parent][0]}]]`)}`);
         lines.push(`status: ${status}`);
         if (reason) lines.push(`reason: ${JSON.stringify(reason)}`);
-        lines.push('---', '', '## 研究筆記', note || `%% ${TYPE_HINT[type]} %%`, '', '', '## 論文段落', '');
+        if (next) lines.push(`next: ${JSON.stringify(next)}`);
+        lines.push('---', '', '## 研究筆記', note || `%% ${TYPE_HINT[type]} %%`, '', '', `## ${DRAFT_HEADING}`, '');
         await vault.create(normalizePath(`${folder}/${name}.md`), lines.join('\n'));
         await new Promise((r) => window.setTimeout(r, 40)); // keep creation order = sibling order
       }
       new Notice(`已建立範例樹（${SAMPLE.length} 個節點），試完可以整個刪掉「${folder}」`);
-      await this.activateView();
+      await show();
     } catch (err) {
       console.error('[research-tree] createSampleTree failed', err);
       new Notice(`建立範例樹失敗：${err.message || err}`);
@@ -1274,5 +2330,6 @@ module.exports = class ResearchTreePlugin extends Plugin {
       await leaf.setViewState({ type: VIEW_TYPE, active: true });
     }
     workspace.revealLeaf(leaf);
+    return leaf.view instanceof ResearchTreeView ? leaf.view : null;
   }
 };
