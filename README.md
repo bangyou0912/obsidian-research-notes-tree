@@ -14,35 +14,151 @@
 
 需要桌面版 Obsidian 1.4 以上（不支援手機版）。
 
-**macOS／Linux**：在終端機執行，第一行換成你的 vault 路徑。
+### 用 BRAT（建議，會自動更新）
+
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) 是用來安裝還沒上架的外掛的外掛，裝好後 Research Tree 有新版會自動更新。
+
+1. 安裝 BRAT。已經裝過就跳過。可以在 Obsidian 的社群外掛裡搜尋 BRAT 安裝，或用指令，一次執行一行。
+
+   **macOS／Linux**
+
+   切到你的 vault（路徑換成你自己的）：
+
+   ```bash
+   cd "/path/to/你的vault"
+   ```
+
+   建立外掛資料夾：
+
+   ```bash
+   mkdir -p .obsidian/plugins/obsidian42-brat
+   ```
+
+   進到那個資料夾：
+
+   ```bash
+   cd .obsidian/plugins/obsidian42-brat
+   ```
+
+   下載三個檔案：
+
+   ```bash
+   curl -fL -O "https://github.com/TfTHacker/obsidian42-brat/releases/latest/download/main.js" -O "https://github.com/TfTHacker/obsidian42-brat/releases/latest/download/manifest.json" -O "https://github.com/TfTHacker/obsidian42-brat/releases/latest/download/styles.css"
+   ```
+
+   **Windows（PowerShell）**
+
+   切到你的 vault（路徑換成你自己的）：
+
+   ```powershell
+   cd "C:\path\to\你的vault"
+   ```
+
+   建立外掛資料夾：
+
+   ```powershell
+   New-Item -ItemType Directory -Force ".obsidian\plugins\obsidian42-brat"
+   ```
+
+   進到那個資料夾：
+
+   ```powershell
+   cd ".obsidian\plugins\obsidian42-brat"
+   ```
+
+   下載三個檔案：
+
+   ```powershell
+   "main.js", "manifest.json", "styles.css" | ForEach-Object { Invoke-WebRequest "https://github.com/TfTHacker/obsidian42-brat/releases/latest/download/$_" -OutFile $_ }
+   ```
+
+2. 重新啟動 Obsidian，到設定 → 社群外掛啟用 BRAT。
+
+3. 讓 BRAT 加入 Research Tree。執行下面的指令，Obsidian 會跳出 BRAT 的視窗，網址已經填好，按「Add plugin」：
+
+   macOS：
+
+   ```bash
+   open "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
+   ```
+
+   Linux：
+
+   ```bash
+   xdg-open "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
+   ```
+
+   Windows（PowerShell）：
+
+   ```powershell
+   start "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
+   ```
+
+   也可以手動來：指令面板執行「BRAT: Add a beta plugin for testing」，貼上：
+
+   ```text
+   https://github.com/bangyou0912/obsidian-research-tree
+   ```
+
+4. 到設定 → 社群外掛啟用 Research Tree。
+
+### 不用 BRAT，直接安裝
+
+一次執行一行。
+
+**macOS／Linux**
+
+切到你的 vault（路徑換成你自己的）：
 
 ```bash
 cd "/path/to/你的vault"
-mkdir -p .obsidian/plugins/research-tree
-cd .obsidian/plugins/research-tree
-for f in main.js manifest.json styles.css; do
-  curl -fLO "https://github.com/bangyou0912/obsidian-research-tree/releases/latest/download/$f"
-done
 ```
 
-**Windows**：在 PowerShell 執行，第一行換成你的 vault 路徑。
+建立外掛資料夾：
+
+```bash
+mkdir -p .obsidian/plugins/research-tree
+```
+
+進到那個資料夾：
+
+```bash
+cd .obsidian/plugins/research-tree
+```
+
+下載三個檔案：
+
+```bash
+curl -fL -O "https://github.com/bangyou0912/obsidian-research-tree/releases/latest/download/main.js" -O "https://github.com/bangyou0912/obsidian-research-tree/releases/latest/download/manifest.json" -O "https://github.com/bangyou0912/obsidian-research-tree/releases/latest/download/styles.css"
+```
+
+**Windows（PowerShell）**
+
+切到你的 vault（路徑換成你自己的）：
 
 ```powershell
 cd "C:\path\to\你的vault"
-$dir = ".obsidian\plugins\research-tree"
-New-Item -ItemType Directory -Force $dir | Out-Null
-foreach ($f in "main.js", "manifest.json", "styles.css") {
-  Invoke-WebRequest "https://github.com/bangyou0912/obsidian-research-tree/releases/latest/download/$f" -OutFile "$dir\$f"
-}
 ```
 
-裝好後重新啟動 Obsidian，到設定 → 社群外掛啟用 Research Tree。要更新就再執行一次同樣的指令。
+建立外掛資料夾：
 
-**想要自動更新**：改用 [BRAT](https://github.com/TfTHacker/obsidian42-brat)。在社群外掛安裝並啟用 BRAT，指令面板執行「BRAT: Add a beta plugin for testing」，貼上：
-
-```text
-https://github.com/bangyou0912/obsidian-research-tree
+```powershell
+New-Item -ItemType Directory -Force ".obsidian\plugins\research-tree"
 ```
+
+進到那個資料夾：
+
+```powershell
+cd ".obsidian\plugins\research-tree"
+```
+
+下載三個檔案：
+
+```powershell
+"main.js", "manifest.json", "styles.css" | ForEach-Object { Invoke-WebRequest "https://github.com/bangyou0912/obsidian-research-tree/releases/latest/download/$_" -OutFile $_ }
+```
+
+裝好後重新啟動 Obsidian，到設定 → 社群外掛啟用 Research Tree。這個方式不會自動更新，要更新就再執行一次同樣的指令。
 
 ## 開始使用
 
