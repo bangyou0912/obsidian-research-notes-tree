@@ -2,6 +2,10 @@
 
 把研究過程畫成一棵樹的 Obsidian plugin。
 
+*An Obsidian plugin that draws your research as a tree (Motivation → Constraint → Objective → Method → Experiment), one note per node. The interface is in Traditional Chinese only.*
+
+![研究樹畫面：左邊是樹，右邊是節點的詳情面板](docs/screenshot.png)
+
 做研究常被畫成一個循環：Motivation → Constraints → Objective → Method → Analyze，走不通就回頭改 Motivation。這個工具採用另一種看法：研究是一棵樹，Motivation 是根，往下長出 Constraint、Objective、Method、Experiment。走不通時只退回上一層換一條路，上面已經確認的決定不用推翻，走不通的分支也留著當紀錄。
 
 每個節點就是一份 Markdown 筆記，樹的結構存在筆記的 frontmatter 裡。就算不用這個 plugin，筆記也都還在。
@@ -129,4 +133,8 @@ sources:
 
 ## 回報問題
 
-這是早期版本，歡迎直接告訴我哪裡不好用，特別是：五種節點套不套得進你的研究、哪些操作讓你卡住。
+這是早期版本，歡迎到 [Issues](https://github.com/bangyou0912/obsidian-research-tree/issues) 告訴我哪裡不好用，特別是：五種節點套不套得進你的研究、哪些操作讓你卡住。
+
+## 授權
+
+[MIT](LICENSE)
