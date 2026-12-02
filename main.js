@@ -2,7 +2,7 @@
 'use strict';
 
 const {
-  Plugin, ItemView, Modal, Menu, Notice, Setting, PluginSettingTab, TFile, TFolder, Scope, normalizePath, setIcon,
+  Plugin, ItemView, Modal, Menu, Notice, Setting, PluginSettingTab, TFile, TFolder, Scope, normalizePath, setIcon, requestUrl,
 } = require('obsidian');
 
 const VIEW_TYPE = 'research-tree-view';
@@ -53,8 +53,14 @@ const DEFAULT_DATA = {
   hideAbandoned: false,
   direction: 'h',
   progressDays: 7,
+  provider: 'claude',
   claudePath: '',
   model: 'haiku',
+  codexPath: '',
+  codexModel: '',
+  apiUrl: '',
+  apiKey: '',
+  apiModel: '',
 };
 
 /** Per-type fields the AI extracts from the note body into frontmatter. */
@@ -136,6 +142,45 @@ const EXTRACT_SYSTEM = [
   '每個欄位用一兩句精簡的話，沿用筆記的語言（通常是繁體中文，技術名詞維持原文）。',
   '欄位內容只放從筆記擷取出來的事實，不要加上你自己的評論、建議，或「筆記未說明…」這類說明。',
 ].join('\n');
+
+const AI_TIMEOUT_MS = 120000;
+const JSON_ONLY = '只輸出一個 JSON 物件，不要加任何其他文字，也不要用 code fence 包起來。';
+const AI_PROVIDERS = {
+  claude: 'Claude Code（本機 CLI）',
+  codex: 'Codex（本機 CLI）',
+  api: 'OpenAI 相容 API（OpenAI、Gemini、Ollama…）',
+};
+
+/** fatal = the next node would fail the same way, so a batch should stop. */
+function aiError(message, fatal) {
+  const err = new Error(message);
+  err.fatal = Boolean(fatal);
+  return err;
+}
+
+function shellQuote(v) {
+  return /\s/.test(v) ? `"${v}"` : v;
+}
+
+/** Model names end up on a cmd.exe command line on Windows; keep only characters that are safe there. */
+function safeToken(v) {
+  return String(v).trim().replace(/[^\w.:/-]/g, '');
+}
+
+function promptWithSchema(prompt, schema) {
+  return `${prompt}\n\n請輸出符合這個 JSON Schema 的 JSON 物件：\n${JSON.stringify(schema)}`;
+}
+
+/** Pull the JSON object out of a model reply that may have stray text or a code fence around it. */
+function parseJsonReply(text, label) {
+  const m = /\{[\s\S]*\}/.exec(String(text || ''));
+  let data = null;
+  try { data = m ? JSON.parse(m[0]) : null; } catch (e) { data = null; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw aiError(`${label} 沒有回傳可解析的 JSON：${String(text || '').slice(0, 200)}`, false);
+  }
+  return data;
+}
 
 /** Which child types may hang under a parent type. */
 function childTypesOf(type) {
@@ -1999,30 +2044,52 @@ class ResearchTreeSettingTab extends PluginSettingTab {
         }));
 
     containerEl.createEl('h3', { text: 'AI 擷取欄位' });
-    containerEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: 'AI 擷取會呼叫這台電腦上的 Claude Code CLI（claude -p），用的是你 Claude 訂閱的登入與額度，不需要 API key。擷取時，該節點的筆記內容與上層節點的標題、欄位會送給 Claude。',
-    });
+    const data = this.plugin.data;
+    const save = () => this.plugin.saveData(data);
+    const text = (name, desc, key, placeholder, fallback) => new Setting(containerEl)
+      .setName(name)
+      .setDesc(desc)
+      .addText((t) => {
+        t.setPlaceholder(placeholder).setValue(data[key] || '').onChange(async (v) => {
+          data[key] = v.trim() || fallback || '';
+          await save();
+        });
+        if (key === 'apiKey') t.inputEl.type = 'password';
+      });
     new Setting(containerEl)
-      .setName('Claude Code CLI 路徑')
-      .setDesc(`留空會自動尋找。目前使用：${this.plugin.findClaude() || '找不到，請先安裝 Claude Code 並登入'}`)
-      .addText((t) => t
-        .setPlaceholder('~/.local/bin/claude')
-        .setValue(this.plugin.data.claudePath)
+      .setName('AI 服務')
+      .setDesc('擷取欄位時要用哪一個 AI。擷取時，該節點的筆記內容與上層節點的標題、欄位會送給你選的服務。')
+      .addDropdown((d) => d
+        .addOptions(AI_PROVIDERS)
+        .setValue(AI_PROVIDERS[data.provider] ? data.provider : 'claude')
         .onChange(async (v) => {
-          this.plugin.data.claudePath = v.trim();
-          await this.plugin.saveData(this.plugin.data);
+          data.provider = v;
+          await save();
+          this.display(); // each service has its own fields
         }));
-    new Setting(containerEl)
-      .setName('模型')
-      .setDesc('haiku 最快也最省額度，擷取欄位通常夠用；也可以填 sonnet 或 opus。')
-      .addText((t) => t
-        .setPlaceholder('haiku')
-        .setValue(this.plugin.data.model)
-        .onChange(async (v) => {
-          this.plugin.data.model = v.trim() || 'haiku';
-          await this.plugin.saveData(this.plugin.data);
-        }));
+    if (data.provider === 'codex') {
+      containerEl.createEl('p', {
+        cls: 'setting-item-description',
+        text: '呼叫這台電腦上的 Codex CLI（codex exec），用的是你在 Codex 登入的 ChatGPT 帳號或 OpenAI API key。',
+      });
+      text('Codex CLI 路徑', `留空會自動尋找。目前使用：${this.plugin.findCodex() || '找不到，請先安裝 Codex 並登入'}`, 'codexPath', '/opt/homebrew/bin/codex');
+      text('模型', '留空就用 Codex 的預設模型。', 'codexModel', '預設');
+    } else if (data.provider === 'api') {
+      containerEl.createEl('p', {
+        cls: 'setting-item-description',
+        text: '直接連到支援 OpenAI chat completions 格式的服務。API key 會以明文存在這個 vault 的 .obsidian/plugins/research-tree/data.json，vault 有同步或分享給別人時請留意。',
+      });
+      text('API 網址', '例如 OpenAI：https://api.openai.com/v1；Gemini：https://generativelanguage.googleapis.com/v1beta/openai；本機 Ollama：http://localhost:11434/v1', 'apiUrl', 'https://api.openai.com/v1');
+      text('API key', '本機的 Ollama、LM Studio 不需要，可以留空。', 'apiKey', '');
+      text('模型', '填該服務的模型名稱，必填。', 'apiModel', '');
+    } else {
+      containerEl.createEl('p', {
+        cls: 'setting-item-description',
+        text: '呼叫這台電腦上的 Claude Code CLI（claude -p），用的是你 Claude 訂閱的登入與額度，不需要 API key。',
+      });
+      text('Claude Code CLI 路徑', `留空會自動尋找。目前使用：${this.plugin.findClaude() || '找不到，請先安裝 Claude Code 並登入'}`, 'claudePath', '~/.local/bin/claude');
+      text('模型', 'haiku 最快也最省額度，擷取欄位通常夠用；也可以填 sonnet 或 opus。', 'model', 'haiku', 'haiku');
+    }
   }
 }
 
@@ -2148,68 +2215,63 @@ module.exports = class ResearchTreePlugin extends Plugin {
     }
   }
 
-  findClaude() {
+  /** Locate a CLI: the path from settings if given, else the usual install locations, else PATH. */
+  findBin(name, custom) {
     const fs = require('fs');
     const home = require('os').homedir();
     const path = require('path');
-    const custom = (this.data.claudePath || '').replace(/^~(?=[\\/])/, home);
-    const candidates = custom ? [custom] : process.platform === 'win32' ? [
-      path.join(home, '.local', 'bin', 'claude.exe'),
-      path.join(home, '.claude', 'local', 'claude.exe'),
-      path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm', 'claude.cmd'),
+    const isFile = (c) => { try { return fs.statSync(c).isFile(); } catch (e) { return false; } };
+    const given = (custom || '').trim().replace(/^~(?=[\\/])/, home);
+    if (given) return isFile(given) ? given : null;
+    const win = process.platform === 'win32';
+    const candidates = win ? [
+      path.join(home, '.local', 'bin', `${name}.exe`),
+      path.join(home, `.${name}`, 'local', `${name}.exe`),
+      path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm', `${name}.cmd`),
     ] : [
-      `${home}/.local/bin/claude`,
-      `${home}/.claude/local/claude`,
-      '/opt/homebrew/bin/claude',
-      '/usr/local/bin/claude',
+      `${home}/.local/bin/${name}`,
+      `${home}/.${name}/local/${name}`,
+      `/opt/homebrew/bin/${name}`,
+      `/usr/local/bin/${name}`,
+      `${home}/.npm-global/bin/${name}`,
     ];
-    return candidates.find((c) => { try { return fs.statSync(c).isFile(); } catch (e) { return false; } }) || null;
+    // Obsidian started from the dock gets a short PATH, so this is only a fallback.
+    const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+    for (const dir of (process.env[pathKey] || '').split(path.delimiter)) {
+      if (!dir) continue;
+      for (const ext of win ? ['.exe', '.cmd'] : ['']) candidates.push(path.join(dir, name + ext));
+    }
+    return candidates.find(isFile) || null;
   }
 
-  /** Run the local Claude Code CLI in print mode (uses the user's Claude subscription login). */
-  runClaude(prompt, schema) {
-    const bin = this.findClaude();
-    if (!bin) {
-      const err = new Error('找不到 Claude Code CLI。請先安裝並登入，或到設定填入 claude 的完整路徑。');
-      err.fatal = true;
-      return Promise.reject(err);
-    }
+  findClaude() { return this.findBin('claude', this.data.claudePath); }
+
+  findCodex() { return this.findBin('codex', this.data.codexPath); }
+
+  /** npm installs on Windows expose a CLI as a .cmd shim, which can only be started through cmd.exe. */
+  needsShell(bin) {
+    return Boolean(this.forceShell) || (process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin));
+  }
+
+  /**
+   * Start a local CLI, write `input` to its stdin and collect its output.
+   * When needsShell(bin) is true the arguments are joined into one command line, so the caller
+   * must pass only plain tokens or arguments it has already quoted.
+   */
+  spawnCli(bin, args, input, label, cwd) {
     const { spawn } = require('child_process');
     const os = require('os');
-    const fs = require('fs');
     const pathMod = require('path');
-    const model = this.data.model || 'haiku';
-    const base = ['-p', '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config'];
-
-    // npm installs on Windows expose claude as a .cmd shim, which can only be started through
-    // cmd.exe. cmd.exe mangles quotes and newlines in arguments, so in that mode the system
-    // prompt goes through a temp file and the schema goes into the prompt instead of argv.
-    const viaShell = this.forceShell || (process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin));
-    const quote = (v) => (/\s/.test(v) ? `"${v}"` : v);
-    let command = bin;
-    let args;
-    let input = prompt;
-    let sysFile = null;
-    if (viaShell) {
-      sysFile = pathMod.join(os.tmpdir(), `research-tree-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
-      fs.writeFileSync(sysFile, EXTRACT_SYSTEM + '\n只輸出一個 JSON 物件，不要加任何其他文字，也不要用 code fence 包起來。', 'utf8');
-      command = quote(bin);
-      args = [...base, '--tools', '""', '--model', model.replace(/[^\w.-]/g, '') || 'haiku', '--system-prompt-file', quote(sysFile)];
-      input = `${prompt}\n\n請輸出符合這個 JSON Schema 的 JSON 物件：\n${JSON.stringify(schema)}`;
-    } else {
-      args = [...base, '--tools', '', '--model', model, '--system-prompt', EXTRACT_SYSTEM, '--json-schema', JSON.stringify(schema)];
-    }
-
+    const viaShell = this.needsShell(bin);
     return new Promise((resolve, reject) => {
       const env = Object.assign({}, process.env);
       const extra = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin'];
       const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
       env[pathKey] = [pathMod.dirname(bin), ...extra, env[pathKey] || ''].join(pathMod.delimiter);
-      const opts = { cwd: os.tmpdir(), env, windowsHide: true };
-      // In shell mode every argument is already a plain token or quoted above, so pass one command line.
+      const opts = { cwd: cwd || os.tmpdir(), env, windowsHide: true };
       const child = viaShell
-        ? spawn([command, ...args].join(' '), Object.assign({ shell: true }, opts))
-        : spawn(command, args, opts);
+        ? spawn([shellQuote(bin), ...args].join(' '), Object.assign({ shell: true }, opts))
+        : spawn(bin, args, opts);
       let out = '';
       let errOut = '';
       let settled = false;
@@ -2217,42 +2279,155 @@ module.exports = class ResearchTreePlugin extends Plugin {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
-        if (sysFile) { try { fs.unlinkSync(sysFile); } catch (e) { /* already gone */ } }
         fn(v);
       };
-      const fail = (msg, fatal) => { const err = new Error(msg); err.fatal = fatal; finish(reject, err); };
-      const timer = window.setTimeout(() => { child.kill(); fail('Claude 沒有在 120 秒內回應', false); }, 120000);
+      const timer = window.setTimeout(() => {
+        child.kill();
+        finish(reject, aiError(`${label} 沒有在 ${AI_TIMEOUT_MS / 1000} 秒內回應`, false));
+      }, AI_TIMEOUT_MS);
       // Decode as UTF-8 across chunk boundaries; plain string concatenation can split a CJK character.
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', (d) => { out += d; });
       child.stderr.on('data', (d) => { errOut += d; });
-      child.on('error', (e) => fail(e.message || String(e), true));
-      child.on('close', () => {
-        let j;
-        try { j = JSON.parse(out); } catch (e) {
-          // not logged in, bad flag, etc. - no point retrying the next node
-          fail((errOut || out || 'Claude Code CLI 沒有輸出').trim().slice(0, 300), true);
-          return;
-        }
-        if (j.is_error) {
-          fail(String(j.result || j.subtype || 'Claude 回報錯誤').slice(0, 300), Boolean(j.api_error_status));
-          return;
-        }
-        let data = j.structured_output;
-        if (!data || typeof data !== 'object') {
-          const m = /\{[\s\S]*\}/.exec(String(j.result || ''));
-          try { data = m ? JSON.parse(m[0]) : null; } catch (e) { data = null; }
-        }
-        if (!data || typeof data !== 'object' || Array.isArray(data)) {
-          fail('Claude 沒有回傳可解析的 JSON：' + String(j.result || '').slice(0, 200), false);
-          return;
-        }
-        finish(resolve, data);
-      });
+      child.on('error', (e) => finish(reject, aiError(e.message || String(e), true)));
+      child.on('close', () => finish(resolve, { out, errOut }));
       child.stdin.on('error', () => {});
       child.stdin.end(input, 'utf8');
     });
+  }
+
+  /** Send one extraction request to the AI service chosen in settings; resolves to the field object. */
+  runAI(prompt, schema) {
+    const p = this.data.provider;
+    if (p === 'codex') return this.runCodex(prompt, schema);
+    if (p === 'api') return this.runApi(prompt, schema);
+    return this.runClaude(prompt, schema);
+  }
+
+  /** Claude Code CLI in print mode (uses the user's Claude subscription login). */
+  async runClaude(prompt, schema) {
+    const bin = this.findClaude();
+    if (!bin) throw aiError('找不到 Claude Code CLI。請先安裝並登入，或到設定填入 claude 的完整路徑。', true);
+    const os = require('os');
+    const fs = require('fs');
+    const pathMod = require('path');
+    const model = this.data.model || 'haiku';
+    const base = ['-p', '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config'];
+
+    // cmd.exe mangles quotes and newlines in arguments, so in shell mode the system prompt goes
+    // through a temp file and the schema goes into the prompt instead of argv.
+    let args;
+    let input = prompt;
+    let sysFile = null;
+    if (this.needsShell(bin)) {
+      sysFile = pathMod.join(os.tmpdir(), `research-tree-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
+      fs.writeFileSync(sysFile, `${EXTRACT_SYSTEM}\n${JSON_ONLY}`, 'utf8');
+      args = [...base, '--tools', '""', '--model', safeToken(model) || 'haiku', '--system-prompt-file', shellQuote(sysFile)];
+      input = promptWithSchema(prompt, schema);
+    } else {
+      args = [...base, '--tools', '', '--model', model, '--system-prompt', EXTRACT_SYSTEM, '--json-schema', JSON.stringify(schema)];
+    }
+
+    let r;
+    try {
+      r = await this.spawnCli(bin, args, input, 'Claude');
+    } finally {
+      if (sysFile) { try { fs.unlinkSync(sysFile); } catch (e) { /* already gone */ } }
+    }
+    let j;
+    try { j = JSON.parse(r.out); } catch (e) {
+      // not logged in, bad flag, etc. - no point retrying the next node
+      throw aiError((r.errOut || r.out || 'Claude Code CLI 沒有輸出').trim().slice(0, 300), true);
+    }
+    if (j.is_error) {
+      throw aiError(String(j.result || j.subtype || 'Claude 回報錯誤').slice(0, 300), Boolean(j.api_error_status));
+    }
+    if (j.structured_output && typeof j.structured_output === 'object' && !Array.isArray(j.structured_output)) {
+      return j.structured_output;
+    }
+    return parseJsonReply(j.result, 'Claude');
+  }
+
+  /** Codex CLI in non-interactive mode (uses the user's ChatGPT login or OpenAI key set up in Codex). */
+  async runCodex(prompt, schema) {
+    const bin = this.findCodex();
+    if (!bin) throw aiError('找不到 Codex CLI。請先安裝並登入，或到設定填入 codex 的完整路徑。', true);
+    const os = require('os');
+    const fs = require('fs');
+    const pathMod = require('path');
+    // An empty working directory: the read-only sandbox then has nothing of the user's to look at.
+    const dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'research-tree-'));
+    const schemaFile = pathMod.join(dir, 'schema.json');
+    const outFile = pathMod.join(dir, 'reply.txt');
+    const q = this.needsShell(bin) ? shellQuote : (v) => v;
+    try {
+      fs.writeFileSync(schemaFile, JSON.stringify(schema), 'utf8');
+      const args = [
+        'exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--color', 'never',
+        '-c', 'model_reasoning_effort=low',
+        '--output-schema', q(schemaFile), '-o', q(outFile),
+      ];
+      const model = safeToken(this.data.codexModel || '');
+      if (model) args.push('-m', model);
+      args.push('-'); // prompt comes from stdin
+      const input = `${EXTRACT_SYSTEM}\n${JSON_ONLY}\n\n${prompt}`;
+      const r = await this.spawnCli(bin, args, input, 'Codex', dir);
+      let text = '';
+      try { text = fs.readFileSync(outFile, 'utf8'); } catch (e) { /* codex failed before answering */ }
+      if (!text.trim()) {
+        // not logged in, unknown model, etc. The real reason is at the end of the log.
+        throw aiError((r.errOut || r.out || 'Codex CLI 沒有輸出').trim().slice(-300), true);
+      }
+      return parseJsonReply(text, 'Codex');
+    } finally {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* leave it to the OS */ }
+    }
+  }
+
+  /** Any service that speaks the OpenAI chat completions protocol (OpenAI, Gemini, OpenRouter, Ollama, LM Studio…). */
+  async runApi(prompt, schema) {
+    const base = (this.data.apiUrl || '').trim().replace(/\/+$/, '');
+    const model = (this.data.apiModel || '').trim();
+    if (!base || !model) throw aiError('還沒設定 API。請到設定 → Research Tree 填入 API 網址與模型名稱。', true);
+    const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
+    const headers = { 'Content-Type': 'application/json' };
+    const key = (this.data.apiKey || '').trim();
+    if (key) headers.Authorization = `Bearer ${key}`;
+    const body = {
+      model,
+      messages: [
+        { role: 'system', content: `${EXTRACT_SYSTEM}\n${JSON_ONLY}` },
+        { role: 'user', content: promptWithSchema(prompt, schema) },
+      ],
+      response_format: { type: 'json_object' },
+    };
+    const post = (b) => {
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = window.setTimeout(() => reject(aiError(`API 沒有在 ${AI_TIMEOUT_MS / 1000} 秒內回應`, false)), AI_TIMEOUT_MS);
+      });
+      const req = requestUrl({ url, method: 'POST', headers, body: JSON.stringify(b), throw: false })
+        .catch((e) => { throw aiError(`連不上 ${url}：${e.message || e}`, true); });
+      return Promise.race([req, timeout]).finally(() => window.clearTimeout(timer));
+    };
+    let res = await post(body);
+    if (res.status === 400) {
+      // some servers do not know response_format; the prompt already asks for bare JSON
+      delete body.response_format;
+      res = await post(body);
+    }
+    let j = null;
+    try { j = JSON.parse(res.text); } catch (e) { /* not JSON, reported below */ }
+    if (res.status >= 400 || !j) {
+      const detail = j && j.error ? (j.error.message || JSON.stringify(j.error)) : String(res.text || '');
+      // a bad key, URL or model name will fail the same way on every node; rate limits and server hiccups may not
+      throw aiError(`API 回應 ${res.status}：${String(detail).trim().slice(0, 300)}`, res.status < 500 && res.status !== 429);
+    }
+    const msg = j.choices && j.choices[0] && j.choices[0].message;
+    let content = msg ? msg.content : null;
+    if (Array.isArray(content)) content = content.map((c) => (c && c.text) || '').join('');
+    return parseJsonReply(content, 'API');
   }
 
   /** Extract this node type's fields from the note body and write them to its frontmatter. */
@@ -2282,7 +2457,7 @@ module.exports = class ResearchTreePlugin extends Plugin {
     this.busy.add(file.path);
     this.refreshViews();
     try {
-      const data = await this.runClaude(prompt, fieldSchema(type));
+      const data = await this.runAI(prompt, fieldSchema(type));
       const written = [];
       const missing = [];
       await this.app.fileManager.processFrontMatter(file, (fm) => {

@@ -93,23 +93,42 @@
 - 單一節點：右鍵 →「AI 擷取欄位」。
 - 整棵樹：工具列的「AI 擷取欄位」，只處理有內容但還缺必填欄位的節點。
 
-**前提**：這台電腦要裝好 [Claude Code](https://claude.com/claude-code) 並登入。plugin 會呼叫本機的 `claude` 指令，用的是你自己的 Claude 訂閱額度，不需要 API key。沒裝的話只有這個功能不能用，其他功能不受影響。
+到設定 → Research Tree 的「AI 服務」選要用哪一個：
 
-如果 plugin 找不到 `claude`，到設定 → Research Tree 填入完整路徑：
+| AI 服務 | 需要什麼 | 費用算在哪 |
+|---|---|---|
+| Claude Code（預設） | 這台電腦裝好 [Claude Code](https://claude.com/claude-code) 並登入 | 你的 Claude 訂閱額度，不需要 API key |
+| Codex | 這台電腦裝好 [Codex CLI](https://developers.openai.com/codex/cli) 並登入 | 你的 ChatGPT 方案額度，或你在 Codex 設定的 OpenAI API key |
+| OpenAI 相容 API | API 網址、模型名稱，多數服務還要 API key | 該服務的計費；本機模型不用錢 |
 
-- macOS：通常是 `~/.local/bin/claude`。
-- Windows 原生安裝版：通常是 `C:\Users\你的帳號\.local\bin\claude.exe`。
-- Windows 用 npm 安裝：通常是 `C:\Users\你的帳號\AppData\Roaming\npm\claude.cmd`。
+三種都沒設定的話，只有這個功能不能用，其他功能不受影響。
 
-**Windows 使用者注意**：Claude Code 必須裝在 Windows 本身。裝在 WSL 裡的 Claude Code，Obsidian 呼叫不到。
+**Claude Code 與 Codex**：plugin 會呼叫本機的 `claude` 或 `codex` 指令。找不到的話，在設定填入完整路徑：
 
-**隱私**：執行 AI 擷取時，該節點的筆記內容，以及它上層節點的標題與欄位，會經由 Claude Code 送到 Anthropic。不執行 AI 擷取就不會送出任何資料。還沒發表的研究內容請自行判斷要不要用。
+- macOS／Linux：終端機執行 `which claude` 或 `which codex`，把印出來的路徑貼上。Claude Code 通常是 `~/.local/bin/claude`。
+- Windows 原生安裝版的 Claude Code：通常是 `C:\Users\你的帳號\.local\bin\claude.exe`。
+- Windows 用 npm 安裝：通常是 `C:\Users\你的帳號\AppData\Roaming\npm\claude.cmd`（Codex 是 `codex.cmd`）。
+
+Windows 使用者注意：CLI 必須裝在 Windows 本身。裝在 WSL 裡的，Obsidian 呼叫不到。
+
+**OpenAI 相容 API**：任何支援 OpenAI chat completions 格式的服務都可以，例如：
+
+| 服務 | API 網址 |
+|---|---|
+| OpenAI | `https://api.openai.com/v1` |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| 本機 Ollama | `http://localhost:11434/v1`（不用 API key） |
+
+API key 會以明文存在 vault 的 `.obsidian/plugins/research-tree/data.json`。vault 有同步或分享給別人時請留意。
+
+**隱私**：執行 AI 擷取時，該節點的筆記內容，以及它上層節點的標題與欄位，會送到你選的 AI 服務（用本機模型就不會離開這台電腦）。不執行 AI 擷取就不會送出任何資料。還沒發表的研究內容請自行判斷要不要用。
 
 ## 資料存在哪裡
 
 - 節點：`研究樹/` 資料夾（可在設定更改）裡，frontmatter 有 `type` 的筆記。
 - 結構與狀態：筆記 frontmatter 的 `type`、`parent`、`status`、`reason`、`sources`、`next`（下一步）、`status_date`（最後一次改狀態的日期）。
-- 手動調整過的節點位置、摺疊狀態、目前的專案與設定：`.obsidian/plugins/research-tree/data.json`。
+- 手動調整過的節點位置、摺疊狀態、目前的專案與設定（含 API key）：`.obsidian/plugins/research-tree/data.json`。
 
 ```yaml
 ---
@@ -126,7 +145,7 @@ sources:
 ## 已知限制
 
 - 只支援桌面版，介面只有繁體中文。
-- Windows 上的 AI 擷取還沒有實際測過（程式有處理原生安裝版與 npm 版，但沒有在 Windows 上跑過）。遇到問題請把錯誤訊息回報給我。
+- AI 擷取只在 macOS 上用 Claude Code 與 Codex 實際測過。Windows、Linux，以及各家 OpenAI 相容 API 是照文件寫的，沒有逐一跑過。遇到問題請把錯誤訊息回報給我。
 - 「把資源拖到節點上」用到 Obsidian 的非公開 API，Obsidian 改版後可能失效。
 - 「產生本週進度」靠 `status_date` 判斷狀態是哪一天改的。0.3.0 之前改的狀態，以及直接在 frontmatter 手改的狀態沒有這個日期，不會出現在「狀態變更」裡。
 - 沒有復原（undo）。刪除的筆記在系統垃圾桶裡，可以手動救回。
