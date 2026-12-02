@@ -111,6 +111,8 @@
 
 Windows 使用者注意：CLI 必須裝在 Windows 本身。裝在 WSL 裡的，Obsidian 呼叫不到。
 
+用 Codex 時，plugin 會關掉它的 shell、網頁搜尋等工具，也不會載入你在 Codex 設定檔（`config.toml`）裡的 MCP 伺服器、外掛與自訂模型供應商，只保留登入。這是為了避免筆記裡貼進來的文字指使 Codex 去做別的事。要用自訂的模型供應商，請改選「OpenAI 相容 API」。
+
 **OpenAI 相容 API**：任何支援 OpenAI chat completions 格式的服務都可以，例如：
 
 | 服務 | API 網址 |

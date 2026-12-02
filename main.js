@@ -145,6 +145,12 @@ const EXTRACT_SYSTEM = [
 
 const AI_TIMEOUT_MS = 120000;
 const JSON_ONLY = '只輸出一個 JSON 物件，不要加任何其他文字，也不要用 code fence 包起來。';
+/** Codex features that give the model tools. Set through -c, which ignores names a Codex version does not know. */
+const CODEX_OFF = [
+  'shell_tool', 'unified_exec', 'apps', 'plugins', 'multi_agent', 'collaboration_modes', 'browser_use',
+  'browser_use_external', 'in_app_browser', 'computer_use', 'image_generation', 'view_image', 'goals',
+  'sleep_tool', 'code_mode_host', 'tool_suggest', 'skill_search', 'hooks',
+];
 const AI_PROVIDERS = {
   claude: 'Claude Code（本機 CLI）',
   codex: 'Codex（本機 CLI）',
@@ -2365,6 +2371,11 @@ module.exports = class ResearchTreePlugin extends Plugin {
       fs.writeFileSync(schemaFile, JSON.stringify(schema), 'utf8');
       const args = [
         'exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--color', 'never',
+        // Extraction needs no tools. Codex is an agent, so text pasted into a note could otherwise talk
+        // it into reading files or browsing. --ignore-user-config drops the user's MCP servers and
+        // plugins (login is kept); the feature switches drop the built-in shell, web and agent tools.
+        '--ignore-user-config', '-c', 'web_search=disabled',
+        ...CODEX_OFF.flatMap((f) => ['-c', `features.${f}=false`]),
         '-c', 'model_reasoning_effort=low',
         '--output-schema', q(schemaFile), '-o', q(outFile),
       ];
