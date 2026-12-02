@@ -14,29 +14,9 @@
 
 需要桌面版 Obsidian 1.4 以上（不支援手機版）。
 
-先關掉 Obsidian，在終端機貼上一行指令，再打開 Obsidian 就裝好了。
+### 用 BRAT（會自動更新）
 
-**macOS／Linux**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.sh | bash
-```
-
-**Windows（PowerShell）**
-
-```powershell
-irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.ps1 | iex
-```
-
-- 指令會自己找到你的 vault；有好幾個 vault 時會問你要裝到哪一個。
-- 如果這個 vault 從來沒開過社群外掛，打開 Obsidian 後到設定 → 第三方外掛程式，開啟社群外掛。
-- 要更新就再執行一次同樣的指令，你的設定會保留。
-- 指令做的事：下載最新版的三個檔案到 vault 的 `.obsidian/plugins/research-tree/`，並把外掛標成已啟用。內容可以先看 [install.sh](install.sh)、[install.ps1](install.ps1)。
-
-<details>
-<summary>想要自動更新：改用 BRAT</summary>
-
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) 需要 Obsidian 1.11.4 以上。
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) 裝好後，Research Tree 有新版會自動更新。BRAT 需要 Obsidian 1.11.4 以上。
 
 1. 在 Obsidian 的設定 → 第三方外掛程式，搜尋並安裝、啟用 BRAT。
 2. 執行下面的指令，Obsidian 會跳出 BRAT 的視窗，網址已經填好，按「Add plugin」。
@@ -61,7 +41,26 @@ irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/in
 
 3. 到設定 → 第三方外掛程式，啟用 Research Tree。
 
-</details>
+### 一行指令安裝（不會自動更新）
+
+先關掉 Obsidian，在終端機貼上一行指令，再打開 Obsidian 就裝好了。
+
+**macOS／Linux**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.sh | bash
+```
+
+**Windows（PowerShell）**
+
+```powershell
+irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.ps1 | iex
+```
+
+- 指令會自己找到你的 vault；有好幾個 vault 時會問你要裝到哪一個。
+- 如果這個 vault 從來沒開過社群外掛，打開 Obsidian 後到設定 → 第三方外掛程式，開啟社群外掛。
+- 要更新就再執行一次同樣的指令，你的設定會保留。
+- 指令做的事：下載最新版的三個檔案到 vault 的 `.obsidian/plugins/research-tree/`，並把外掛標成已啟用。內容可以先看 [install.sh](install.sh)、[install.ps1](install.ps1)。
 
 <details>
 <summary>不想執行指令：手動安裝</summary>
