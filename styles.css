@@ -3,8 +3,12 @@
 .rt-root {
   display: flex;
   flex-direction: column;
-  padding: 0 !important;
   overflow: hidden;
+}
+
+/* Beats Obsidian's own .view-content padding without !important. */
+.workspace-leaf-content .view-content.rt-root {
+  padding: 0;
 }
 
 /* ---------- toolbar ---------- */
@@ -392,7 +396,7 @@
   border-color: var(--text-faint);
 }
 .rt-status-abandoned .rt-node-title {
-  text-decoration: line-through;
+  text-decoration-line: line-through;
   text-decoration-color: var(--text-faint);
 }
 .rt-status-abandoned .rt-status-icon { color: var(--color-red); }
@@ -854,6 +858,6 @@ textarea.rt-input {
 }
 
 /* Toggled from main.js instead of inline display styles. */
-.rt-hidden {
-  display: none !important;
+.rt-root .rt-hidden.rt-hidden {
+  display: none;
 }
