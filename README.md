@@ -13,6 +13,7 @@
   <a href="#getting-started">Getting started</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#ai-field-extraction-optional">AI field extraction</a> ·
+  <a href="#language">Language</a> ·
   <a href="#privacy-and-disclosures">Privacy</a>
 </p>
 
@@ -25,7 +26,7 @@ Research is often drawn as a loop: Motivation → Constraints → Objective → 
 Every node is a plain Markdown note, and the tree structure lives in each note's frontmatter. Your notes remain fully usable without the plugin.
 
 > [!NOTE]
-> The interface is currently in Traditional Chinese only. This README gives the Chinese label next to each command and button so you can find it.
+> The interface is available in English and Traditional Chinese. See [Language](#language).
 
 ## Features
 
@@ -36,6 +37,7 @@ Every node is a plain Markdown note, and the tree structure lives in each note's
 - **Weekly progress report** generated from the tree by fixed rules, without AI, ready for your advisor meeting.
 - **Paper outline export** that assembles the paragraphs you drafted in each node into Introduction, Problem Setting, Method, Experiments, and Negative Results.
 - **Multiple projects**, one tree per subfolder.
+- **English and Traditional Chinese interface**, switchable in settings.
 - **Optional AI field extraction** that fills in frontmatter fields from what you wrote, using your own Claude Code, Codex, or any OpenAI-compatible API.
 
 ## Installation
@@ -74,7 +76,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-notes-tree/main/install.ps1 | iex
 ```
 
-The script finds your vault (and asks which one if you have several), downloads the latest release into `.obsidian/plugins/thesis-tree/`, and marks the plugin as enabled. Run it again to update; your settings are kept. You can read [install.sh](install.sh) and [install.ps1](install.ps1) before running them. The script prints its messages in Traditional Chinese.
+The script finds your vault (and asks which one if you have several), downloads the latest release into `.obsidian/plugins/thesis-tree/`, and marks the plugin as enabled. Run it again to update; your settings are kept. You can read [install.sh](install.sh) and [install.ps1](install.ps1) before running them.
 
 ### Manually
 
@@ -97,15 +99,15 @@ Your notes are not affected.
 
 ## Getting started
 
-1. Select the Research Notes Tree icon in the left ribbon, or run **Open research tree** (`開啟研究樹`) from the command palette.
-2. To explore first, run **Create sample tree** (`建立範例樹`). It creates ten fictional nodes in `研究樹/範例/`. Delete that folder when you are done.
-3. To start your own topic, open the project menu at the left of the toolbar, choose **+ New project…** (`＋ 新增專案…`), then select **+ Motivation**.
+1. Select the Research Notes Tree icon in the left ribbon, or run **Open research tree** from the command palette.
+2. To explore first, run **Create sample tree**. It creates ten fictional nodes in `Research Tree/Sample/`. Delete that folder when you are done.
+3. To start your own topic, open the project menu at the left of the toolbar, choose **+ New project…**, then select **+ Motivation**.
 
 ## Usage
 
 ### Projects
 
-Each subfolder of the tree folder (`研究樹/` by default, configurable in settings) is one project: a thesis topic, a course project, or a paper you want to take apart. Use the menu at the left of the toolbar to switch between them. **All projects** (`全部專案`) draws every tree together.
+Each subfolder of the tree folder (`Research Tree/` by default, configurable in settings) is one project: a thesis topic, a course project, or a paper you want to take apart. Use the menu at the left of the toolbar to switch between them. **All projects** draws every tree together.
 
 ### Node types
 
@@ -119,12 +121,12 @@ Each subfolder of the tree folder (`研究樹/` by default, configurable in sett
 
 ### Statuses
 
-| Status | Label in the UI | Meaning |
-|---|---|---|
-| Exploring | `探索中` | The default. |
-| Main line ★ | `主線` | The path you have chosen to follow. Ancestors that are still exploring become main line too. |
-| Validated ✓ | `已驗證` | Supported by experimental results. |
-| Abandoned ✗ | `已放棄` | Requires a one-line reason. The node and its descendants are greyed out but stay on the tree. |
+| Status | Meaning |
+|---|---|
+| Exploring | The default. |
+| Main line ★ | The path you have chosen to follow. Ancestors that are still exploring become main line too. |
+| Validated ✓ | Supported by experimental results. |
+| Abandoned ✗ | Requires a one-line reason. The node and its descendants are greyed out but stay on the tree. |
 
 ### Working with the tree
 
@@ -153,20 +155,20 @@ The orange dot at the top right of a node shows what is missing: solid means the
 
 ### Daily workflow
 
-**Next steps.** Give any node a single concrete next action. It appears on the last line of the node card. The **Next steps** (`下一步`) button in the toolbar lists every next step in the tree, main line first; select one to jump to its node.
+**Next steps.** Give any node a single concrete next action. It appears on the last line of the node card. The **Next steps** button in the toolbar lists every next step in the tree, main line first; select one to jump to its node.
 
-**Before a meeting.** **⋯ → Generate weekly progress** (`產生本週進度`) creates a dated note in `<project>/進度/` with the current main line, experiment results from the last seven days, status changes (with the reason for anything abandoned), new nodes, all next steps, and a blank section for questions to raise. The number of days is configurable. The report is built by fixed rules and never calls an AI service.
+**Before a meeting.** **⋯ → Generate weekly progress** creates a dated note in `<project>/Progress/` with the current main line, experiment results from the last seven days, status changes (with the reason for anything abandoned), new nodes, all next steps, and a blank section for questions to raise. The number of days is configurable. The report is built by fixed rules and never calls an AI service.
 
-**Writing the paper.** Every node note has a `## 論文段落` (paper paragraph) section where you can park sentences as they occur to you. **⋯ → Export paper outline** (`匯出論文大綱`) walks the main line and assembles those paragraphs into an outline with Introduction, Problem Setting, Method, Experiments, and Negative Results, saved to `<project>/匯出/`. Nodes without a paragraph are listed with their key fields and marked as to be written.
+**Writing the paper.** Every node note has a `## Paper paragraph` section where you can park sentences as they occur to you. **⋯ → Export paper outline** walks the main line and assembles those paragraphs into an outline with Introduction, Problem Setting, Method, Experiments, and Negative Results, saved to `<project>/Export/`. Nodes without a paragraph are listed with their key fields and marked as to be written.
 
 ## AI field extraction (optional)
 
 Write the note in your own words, and the plugin asks an AI service to extract the key points into frontmatter fields, such as `metric`, `direction`, and `baseline` for an Objective, or `result` and `verdict` for an Experiment. Fields the note does not cover are left empty, and values you entered yourself are never overwritten.
 
-- **One node:** context menu → **AI field extraction** (`AI 擷取欄位`).
+- **One node:** context menu → **AI field extraction**.
 - **Whole tree:** the **AI field extraction** button in the toolbar. Only nodes that have content but lack required fields are processed.
 
-Choose a backend under **Settings → Research Notes Tree → AI service** (`AI 服務`):
+Choose a backend under **Settings → Research Notes Tree → AI service**:
 
 | Backend | Requirements | Billing |
 |---|---|---|
@@ -201,6 +203,24 @@ Any service that implements the OpenAI chat completions format works, for exampl
 
 > [!WARNING]
 > The API key is stored in plain text in `.obsidian/plugins/thesis-tree/data.json`. Keep this in mind if you sync or share your vault.
+
+## Language
+
+Choose the interface language under **Settings → Research Notes Tree → Interface language**:
+
+- **Follow Obsidian** (default for new installs): Traditional Chinese when Obsidian itself is set to Chinese, English otherwise.
+- **繁體中文** or **English**: always use that language.
+
+The change applies immediately, including command names and any open tree.
+
+Switching language never renames or rewrites anything in your vault:
+
+- Existing folders and notes keep their names. The names in this README are the English ones; with the Chinese interface the defaults are `研究樹/`, `範例/`, `進度/`, and `匯出/`.
+- New notes, the sample tree, progress reports, and paper outlines are written in the language that is active when they are created.
+- Both `## Paper paragraph` and `## 論文段落` are recognized when the paper outline is exported, so a tree that mixes the two still exports completely.
+- AI field extraction writes each field in the language of the note itself.
+
+If you installed the plugin before 0.5.0, it stays in Traditional Chinese until you change this setting.
 
 ## Where your data lives
 
@@ -243,7 +263,7 @@ Consider this before using the feature on unpublished research.
 
 ## Known limitations
 
-- Desktop only, and the interface is available in Traditional Chinese only.
+- Desktop only.
 - AI field extraction has been tested on macOS with Claude Code and Codex. Windows, Linux, and the individual OpenAI-compatible services follow their documentation but have not each been verified. Please report any error message you see.
 - Dragging a source onto a node relies on an undocumented Obsidian API and may stop working after an Obsidian update.
 - The weekly progress report uses `status_date` to tell when a status changed. Statuses changed before 0.3.0, or edited directly in frontmatter, have no date and do not appear under status changes.

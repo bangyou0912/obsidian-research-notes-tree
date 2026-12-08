@@ -1,7 +1,7 @@
 {
   "id": "thesis-tree",
   "name": "Research Notes Tree",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "minAppVersion": "1.4.0",
   "description": "Draw your research as a tree of motivation, constraint, objective, method, and experiment notes, one note per node.",
   "author": "bangyou0912",
