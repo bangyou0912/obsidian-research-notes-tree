@@ -1,4 +1,4 @@
-# Thesis Tree
+# Research Notes Tree
 
 把研究過程畫成一棵樹的 Obsidian plugin。
 
@@ -12,13 +12,13 @@
 
 ## 安裝
 
-> 0.4.3 起外掛改名為 Thesis Tree（ID `thesis-tree`，原本是 Research Tree／`research-tree`）。從舊版升級的話，外掛資料夾會變成 `.obsidian/plugins/thesis-tree/`：把舊資料夾 `research-tree/` 裡的 `data.json` 搬過去，再刪掉舊資料夾並重新啟用外掛。筆記不受影響。
+> 外掛現在叫 Research Notes Tree，ID 是 `thesis-tree`（0.4.2 以前叫 Research Tree，ID 是 `research-tree`）。從舊版升級的話，外掛資料夾會變成 `.obsidian/plugins/thesis-tree/`：把舊資料夾 `research-tree/` 裡的 `data.json` 搬過去，再刪掉舊資料夾並重新啟用外掛。筆記不受影響。
 
 需要桌面版 Obsidian 1.4 以上（不支援手機版）。
 
 ### 用 BRAT（會自動更新）
 
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) 裝好後，Thesis Tree 有新版會自動更新。BRAT 需要 Obsidian 1.11.4 以上。
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) 裝好後，Research Notes Tree 有新版會自動更新。BRAT 需要 Obsidian 1.11.4 以上。
 
 1. 在 Obsidian 的設定 → 第三方外掛程式，搜尋並安裝、啟用 BRAT。
 2. 執行下面的指令，Obsidian 會跳出 BRAT 的視窗，網址已經填好，按「Add plugin」。
@@ -41,7 +41,7 @@
    start "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
    ```
 
-3. 到設定 → 第三方外掛程式，啟用 Thesis Tree。
+3. 到設定 → 第三方外掛程式，啟用 Research Notes Tree。
 
 ### 一行指令安裝（不會自動更新）
 
@@ -69,7 +69,7 @@ irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/in
 
 1. 到 [Releases](https://github.com/bangyou0912/obsidian-research-tree/releases/latest) 下載 `main.js`、`manifest.json`、`styles.css`。
 2. 放進 vault 的 `.obsidian/plugins/thesis-tree/`（資料夾自己建）。
-3. 重新啟動 Obsidian，到設定 → 第三方外掛程式，啟用 Thesis Tree。
+3. 重新啟動 Obsidian，到設定 → 第三方外掛程式，啟用 Research Notes Tree。
 
 </details>
 
@@ -140,7 +140,7 @@ irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/in
 - 單一節點：右鍵 →「AI 擷取欄位」。
 - 整棵樹：工具列的「AI 擷取欄位」，只處理有內容但還缺必填欄位的節點。
 
-到設定 → Thesis Tree 的「AI 服務」選要用哪一個：
+到設定 → Research Notes Tree 的「AI 服務」選要用哪一個：
 
 | AI 服務 | 需要什麼 | 費用算在哪 |
 |---|---|---|

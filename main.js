@@ -1,4 +1,4 @@
-/* Thesis Tree — Obsidian plugin (no build step: this file is the source). */
+/* Research Notes Tree — Obsidian plugin (no build step: this file is the source). */
 'use strict';
 
 const {
@@ -2400,7 +2400,7 @@ module.exports = class ResearchTreePlugin extends Plugin {
   async runApi(prompt, schema) {
     const base = (this.data.apiUrl || '').trim().replace(/\/+$/, '');
     const model = (this.data.apiModel || '').trim();
-    if (!base || !model) throw aiError('還沒設定 API。請到設定 → Thesis Tree 填入 API 網址與模型名稱。', true);
+    if (!base || !model) throw aiError('還沒設定 API。請到設定 → Research Notes Tree 填入 API 網址與模型名稱。', true);
     const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
     const headers = { 'Content-Type': 'application/json' };
     const key = (this.data.apiKey || '').trim();
