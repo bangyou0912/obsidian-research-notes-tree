@@ -852,3 +852,8 @@ textarea.rt-input {
   0%, 100% { box-shadow: 0 0 0 0 var(--interactive-accent); }
   50% { box-shadow: 0 0 0 4px var(--interactive-accent); }
 }
+
+/* Toggled from main.js instead of inline display styles. */
+.rt-hidden {
+  display: none !important;
+}

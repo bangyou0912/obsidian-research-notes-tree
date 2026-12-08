@@ -189,6 +189,25 @@ sources:
 ---
 ```
 
+## Network use and file access (disclosure)
+
+The plugin makes no network requests and touches nothing outside your vault unless you run the optional "AI field extraction" feature. There is no telemetry.
+
+**Network use.** When you run AI field extraction, the content of the selected note, plus the titles and fields of its ancestor nodes, is sent to the AI backend you chose in settings:
+
+- Claude Code CLI: sent through your local `claude` command to Anthropic.
+- Codex CLI: sent through your local `codex` command to OpenAI.
+- OpenAI-compatible API: sent to the API URL you entered (for example OpenAI, Gemini, OpenRouter, or a local Ollama server, in which case nothing leaves your computer).
+
+**Running local programs.** For the Claude Code and Codex backends the plugin starts the `claude` or `codex` executable already installed on your computer. It never installs or updates anything.
+
+**Files outside the vault.** Only for AI field extraction:
+
+- To locate the `claude` or `codex` executable, the plugin checks the path you set in settings, the usual install locations in your home directory (such as `~/.local/bin`), and the folders in `PATH`. It only checks whether the file exists.
+- It writes short-lived temporary files (a system prompt, a JSON schema, and the reply) to the system temp folder and deletes them afterwards. The CLI runs with a temp folder as its working directory so that it cannot see your files.
+
+**Payment and accounts.** The plugin is free. AI field extraction needs your own Claude subscription, ChatGPT plan, or API key for the service you choose; a local model needs neither.
+
 ## 已知限制
 
 - 只支援桌面版，介面只有繁體中文。

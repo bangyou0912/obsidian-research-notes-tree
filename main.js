@@ -425,7 +425,7 @@ class ResearchTreeView extends ItemView {
     this.world = this.canvas.createDiv({ cls: 'rt-world' });
     this.emptyEl = this.canvas.createDiv({ cls: 'rt-empty' });
     this.popEl = this.canvas.createDiv({ cls: 'rt-pop' });
-    this.popEl.style.display = 'none';
+    this.popEl.addClass('rt-hidden');
 
     const ctl = this.canvas.createDiv({ cls: 'rt-controls' });
     iconButton(ctl, 'zoom-in', '放大', () => this.zoomBy(1.25));
@@ -440,7 +440,7 @@ class ResearchTreeView extends ItemView {
     iconButton(ctl, 'help-circle', '圖例與快速鍵', () => this.togglePop('help'));
 
     this.detailEl = this.body.createDiv({ cls: 'rt-detail' });
-    this.detailEl.style.display = 'none';
+    this.detailEl.addClass('rt-hidden');
 
     this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
     this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
@@ -692,7 +692,7 @@ class ResearchTreeView extends ItemView {
     this.dirBtn.empty();
     setIcon(this.dirBtn, this.horiz ? 'arrow-down-up' : 'arrow-right-left');
     this.dirBtn.setAttribute('aria-label', this.horiz ? '改成由上往下排' : '改成由左往右排');
-    this.resetBtn.style.display = Object.keys(data.offsets).length ? '' : 'none';
+    this.resetBtn.toggleClass('rt-hidden', !Object.keys(data.offsets).length);
 
     this.searchCount.setText(this.query
       ? (this.matches.length ? `${Math.max(0, this.matchIndex) + 1}/${this.matches.length}` : '0')
@@ -708,7 +708,7 @@ class ResearchTreeView extends ItemView {
     this.emptyEl.empty();
     if (this.visible.length === 0) {
       const data = this.plugin.data;
-      this.emptyEl.style.display = '';
+      this.emptyEl.removeClass('rt-hidden');
       if (this.nodes.size > 0) {
         this.emptyEl.createEl('p', { text: '所有節點都被「隱藏已放棄」藏起來了。' });
       } else {
@@ -723,7 +723,7 @@ class ResearchTreeView extends ItemView {
         sb.addEventListener('click', () => this.plugin.createSampleTree());
       }
     } else {
-      this.emptyEl.style.display = 'none';
+      this.emptyEl.addClass('rt-hidden');
     }
 
     const svg = svgEl('svg');
@@ -1001,14 +1001,14 @@ class ResearchTreeView extends ItemView {
 
   closePop() {
     this.pop = null;
-    this.popEl.style.display = 'none';
+    this.popEl.addClass('rt-hidden');
     this.popEl.empty();
   }
 
   renderPop() {
     const el = this.popEl;
     el.empty();
-    el.style.display = '';
+    el.removeClass('rt-hidden');
     el.className = `rt-pop rt-pop-${this.pop}`;
     if (this.pop === 'next') {
       const items = this.nextItems();
@@ -1073,7 +1073,7 @@ class ResearchTreeView extends ItemView {
     const n = this.selected;
     if (!n) {
       this.detailPath = null;
-      el.style.display = 'none';
+      el.addClass('rt-hidden');
       el.empty();
       return;
     }
@@ -1081,7 +1081,7 @@ class ResearchTreeView extends ItemView {
     if (this.detailPath === n.path && el.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
     this.detailPath = n.path;
     el.empty();
-    el.style.display = '';
+    el.removeClass('rt-hidden');
 
     const head = el.createDiv({ cls: 'rt-detail-head' });
     head.createSpan({ text: TYPE_LABEL[n.type], cls: `rt-badge rt-type-${n.type}` });
@@ -2049,7 +2049,7 @@ class ResearchTreeSettingTab extends PluginSettingTab {
           await this.plugin.saveData(this.plugin.data);
         }));
 
-    containerEl.createEl('h3', { text: 'AI 擷取欄位' });
+    new Setting(containerEl).setName('AI 擷取欄位').setHeading();
     const data = this.plugin.data;
     const save = () => this.plugin.saveData(data);
     const text = (name, desc, key, placeholder, fallback) => new Setting(containerEl)
