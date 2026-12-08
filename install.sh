@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Research Notes Tree installer for macOS and Linux.
-#   curl -fsSL https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/bangyou0912/obsidian-research-notes-tree/main/install.sh | bash
 # Installs into the vault given as the first argument, or asks which of your Obsidian vaults to use.
 # Run it again to update.
 set -euo pipefail
 
-REPO="bangyou0912/obsidian-research-tree"
+REPO="bangyou0912/obsidian-research-notes-tree"
 ID="thesis-tree"
 BASE="https://github.com/$REPO/releases/latest/download"
 

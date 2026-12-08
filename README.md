@@ -26,19 +26,19 @@
    macOS：
 
    ```bash
-   open "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
+   open "obsidian://brat?plugin=bangyou0912/obsidian-research-notes-tree"
    ```
 
    Linux：
 
    ```bash
-   xdg-open "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
+   xdg-open "obsidian://brat?plugin=bangyou0912/obsidian-research-notes-tree"
    ```
 
    Windows（PowerShell）：
 
    ```powershell
-   start "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
+   start "obsidian://brat?plugin=bangyou0912/obsidian-research-notes-tree"
    ```
 
 3. 到設定 → 第三方外掛程式，啟用 Research Notes Tree。
@@ -50,13 +50,13 @@
 **macOS／Linux**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/bangyou0912/obsidian-research-notes-tree/main/install.sh | bash
 ```
 
 **Windows（PowerShell）**
 
 ```powershell
-irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-notes-tree/main/install.ps1 | iex
 ```
 
 - 指令會自己找到你的 vault；有好幾個 vault 時會問你要裝到哪一個。
@@ -67,7 +67,7 @@ irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/in
 <details>
 <summary>不想執行指令：手動安裝</summary>
 
-1. 到 [Releases](https://github.com/bangyou0912/obsidian-research-tree/releases/latest) 下載 `main.js`、`manifest.json`、`styles.css`。
+1. 到 [Releases](https://github.com/bangyou0912/obsidian-research-notes-tree/releases/latest) 下載 `main.js`、`manifest.json`、`styles.css`。
 2. 放進 vault 的 `.obsidian/plugins/thesis-tree/`（資料夾自己建）。
 3. 重新啟動 Obsidian，到設定 → 第三方外掛程式，啟用 Research Notes Tree。
 
@@ -220,7 +220,7 @@ The plugin makes no network requests and touches nothing outside your vault unle
 
 ## 回報問題
 
-這是早期版本，歡迎到 [Issues](https://github.com/bangyou0912/obsidian-research-tree/issues) 告訴我哪裡不好用，特別是：五種節點套不套得進你的研究、哪些操作讓你卡住。
+這是早期版本，歡迎到 [Issues](https://github.com/bangyou0912/obsidian-research-notes-tree/issues) 告訴我哪裡不好用，特別是：五種節點套不套得進你的研究、哪些操作讓你卡住。
 
 ## 授權
 

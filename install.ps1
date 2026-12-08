@@ -1,9 +1,9 @@
 # Research Notes Tree installer for Windows.
-#   irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-notes-tree/main/install.ps1 | iex
 # Asks which of your Obsidian vaults to use (or set $env:OBSIDIAN_VAULT first). Run it again to update.
 $ErrorActionPreference = 'Stop'
 
-$repo = 'bangyou0912/obsidian-research-tree'
+$repo = 'bangyou0912/obsidian-research-notes-tree'
 $id = 'thesis-tree'
 $base = "https://github.com/$repo/releases/latest/download"
 $files = 'main.js', 'manifest.json', 'styles.css'
