@@ -1,4 +1,4 @@
-/* Research Tree — Obsidian plugin (no build step: this file is the source). */
+/* Thesis Tree — Obsidian plugin (no build step: this file is the source). */
 'use strict';
 
 const {
@@ -1553,7 +1553,7 @@ class ResearchTreeView extends ItemView {
       if (!this.app.vault.getAbstractFileByPath(path)) await this.app.vault.createFolder(path);
       this.setProject(name);
     } catch (err) {
-      console.error('[research-tree] createProject failed', err);
+      console.error('[thesis-tree] createProject failed', err);
       new Notice(`新增專案失敗：${err.message || err}`);
     }
   }
@@ -1641,7 +1641,7 @@ class ResearchTreeView extends ItemView {
       this.revealPath = file.path;
       await this.openNote(file);
     } catch (err) {
-      console.error('[research-tree] createNode failed', err);
+      console.error('[thesis-tree] createNode failed', err);
       new Notice(`新增節點失敗：${err.message || err}`);
     }
   }
@@ -1668,7 +1668,7 @@ class ResearchTreeView extends ItemView {
     try {
       await this.app.fileManager.renameFile(node.file, path);
     } catch (err) {
-      console.error('[research-tree] rename failed', err);
+      console.error('[thesis-tree] rename failed', err);
       new Notice(`重新命名失敗：${err.message || err}`);
     }
   }
@@ -1696,7 +1696,7 @@ class ResearchTreeView extends ItemView {
       }
       new Notice(nodes.length > 1 ? `已刪除 ${nodes.length} 份筆記（在垃圾桶裡）` : `已刪除「${nodes[0].name}」（在垃圾桶裡）`);
     } catch (err) {
-      console.error('[research-tree] delete failed', err);
+      console.error('[thesis-tree] delete failed', err);
       new Notice(`刪除失敗：${err.message || err}`);
     }
   }
@@ -1731,7 +1731,7 @@ class ResearchTreeView extends ItemView {
         }
       }
     } catch (err) {
-      console.error('[research-tree] setStatus failed', err);
+      console.error('[thesis-tree] setStatus failed', err);
       new Notice(`更新狀態失敗：${err.message || err}`);
     }
   }
@@ -1756,7 +1756,7 @@ class ResearchTreeView extends ItemView {
         else delete fm.next;
       });
     } catch (err) {
-      console.error('[research-tree] setNext failed', err);
+      console.error('[thesis-tree] setNext failed', err);
       new Notice(`儲存下一步失敗：${err.message || err}`);
     }
   }
@@ -1769,7 +1769,7 @@ class ResearchTreeView extends ItemView {
       });
       new Notice(`「${node.name}」已移到「${target.name}」底下`);
     } catch (err) {
-      console.error('[research-tree] reparent failed', err);
+      console.error('[thesis-tree] reparent failed', err);
       new Notice(`移動失敗：${err.message || err}`);
       this.refresh();
     }
@@ -1857,7 +1857,7 @@ class ResearchTreeView extends ItemView {
 
       await this.writeGenerated(PROGRESS_FOLDER, today(), L.join('\n'));
     } catch (err) {
-      console.error('[research-tree] generateProgress failed', err);
+      console.error('[thesis-tree] generateProgress failed', err);
       new Notice(`產生進度失敗：${err.message || err}`);
     }
   }
@@ -1922,7 +1922,7 @@ class ResearchTreeView extends ItemView {
       }
       await this.writeGenerated(EXPORT_FOLDER, `論文大綱 ${today()}`, L.join('\n'));
     } catch (err) {
-      console.error('[research-tree] exportOutline failed', err);
+      console.error('[thesis-tree] exportOutline failed', err);
       new Notice(`匯出論文大綱失敗：${err.message || err}`);
     }
   }
@@ -1964,7 +1964,7 @@ class ResearchTreeView extends ItemView {
               : `「${n.name}」的筆記裡找不到可擷取的欄位`);
           }
         } catch (err) {
-          console.error('[research-tree] extract failed', n.path, err);
+          console.error('[thesis-tree] extract failed', n.path, err);
           failed.push(n.name);
           if (nodes.length === 1) new Notice(`AI 擷取失敗：${err.message || err}`, 10000);
           else if (failed.length === 1) new Notice(`AI 擷取失敗（${n.name}）：${err.message || err}`, 10000);
@@ -2007,7 +2007,7 @@ class ResearchTreeView extends ItemView {
       });
       new Notice(added.length ? `已掛到「${node.name}」：${added.join('、')}` : '這個資源已經掛過了');
     } catch (err) {
-      console.error('[research-tree] attachSources failed', err);
+      console.error('[thesis-tree] attachSources failed', err);
       new Notice(`掛載資源失敗：${err.message || err}`);
     }
   }
@@ -2083,7 +2083,7 @@ class ResearchTreeSettingTab extends PluginSettingTab {
     } else if (data.provider === 'api') {
       containerEl.createEl('p', {
         cls: 'setting-item-description',
-        text: '直接連到支援 OpenAI chat completions 格式的服務。API key 會以明文存在這個 vault 的 .obsidian/plugins/research-tree/data.json，vault 有同步或分享給別人時請留意。',
+        text: '直接連到支援 OpenAI chat completions 格式的服務。API key 會以明文存在這個 vault 的 .obsidian/plugins/thesis-tree/data.json，vault 有同步或分享給別人時請留意。',
       });
       text('API 網址', '例如 OpenAI：https://api.openai.com/v1；Gemini：https://generativelanguage.googleapis.com/v1beta/openai；本機 Ollama：http://localhost:11434/v1', 'apiUrl', 'https://api.openai.com/v1');
       text('API key', '本機的 Ollama、LM Studio 不需要，可以留空。', 'apiKey', '');
@@ -2216,7 +2216,7 @@ module.exports = class ResearchTreePlugin extends Plugin {
       new Notice(`已建立範例樹（${SAMPLE.length} 個節點），試完可以整個刪掉「${folder}」`);
       await show();
     } catch (err) {
-      console.error('[research-tree] createSampleTree failed', err);
+      console.error('[thesis-tree] createSampleTree failed', err);
       new Notice(`建立範例樹失敗：${err.message || err}`);
     }
   }
@@ -2327,7 +2327,7 @@ module.exports = class ResearchTreePlugin extends Plugin {
     let input = prompt;
     let sysFile = null;
     if (this.needsShell(bin)) {
-      sysFile = pathMod.join(os.tmpdir(), `research-tree-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
+      sysFile = pathMod.join(os.tmpdir(), `thesis-tree-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
       fs.writeFileSync(sysFile, `${EXTRACT_SYSTEM}\n${JSON_ONLY}`, 'utf8');
       args = [...base, '--tools', '""', '--model', safeToken(model) || 'haiku', '--system-prompt-file', shellQuote(sysFile)];
       input = promptWithSchema(prompt, schema);
@@ -2363,7 +2363,7 @@ module.exports = class ResearchTreePlugin extends Plugin {
     const fs = require('fs');
     const pathMod = require('path');
     // An empty working directory: the read-only sandbox then has nothing of the user's to look at.
-    const dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'research-tree-'));
+    const dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'thesis-tree-'));
     const schemaFile = pathMod.join(dir, 'schema.json');
     const outFile = pathMod.join(dir, 'reply.txt');
     const q = this.needsShell(bin) ? shellQuote : (v) => v;
@@ -2400,7 +2400,7 @@ module.exports = class ResearchTreePlugin extends Plugin {
   async runApi(prompt, schema) {
     const base = (this.data.apiUrl || '').trim().replace(/\/+$/, '');
     const model = (this.data.apiModel || '').trim();
-    if (!base || !model) throw aiError('還沒設定 API。請到設定 → Research Tree 填入 API 網址與模型名稱。', true);
+    if (!base || !model) throw aiError('還沒設定 API。請到設定 → Thesis Tree 填入 API 網址與模型名稱。', true);
     const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
     const headers = { 'Content-Type': 'application/json' };
     const key = (this.data.apiKey || '').trim();

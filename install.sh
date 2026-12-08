@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Research Tree installer for macOS and Linux.
+# Thesis Tree installer for macOS and Linux.
 #   curl -fsSL https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.sh | bash
 # Installs into the vault given as the first argument, or asks which of your Obsidian vaults to use.
 # Run it again to update.
 set -euo pipefail
 
 REPO="bangyou0912/obsidian-research-tree"
-ID="research-tree"
+ID="thesis-tree"
 BASE="https://github.com/$REPO/releases/latest/download"
 
 say() { printf '%s\n' "$*"; }
@@ -55,7 +55,7 @@ dest="$vault/.obsidian/plugins/$ID"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-say "下載 Research Tree…"
+say "下載 Thesis Tree…"
 for f in main.js manifest.json styles.css; do
   curl -fsSL "$BASE/$f" -o "$tmp/$f" || die "下載 ${f} 失敗，請檢查網路後再試一次。"
 done
@@ -76,5 +76,5 @@ fi
 
 version="$(sed -n 's/.*"version"[^"]*"\([^"]*\)".*/\1/p' "$dest/manifest.json" | head -n 1)"
 say ""
-say "已安裝 Research Tree ${version} 到：${vault}"
-say "請重新啟動 Obsidian。如果外掛沒有出現，到設定 → 第三方外掛程式開啟社群外掛，並啟用 Research Tree。"
+say "已安裝 Thesis Tree ${version} 到：${vault}"
+say "請重新啟動 Obsidian。如果外掛沒有出現，到設定 → 第三方外掛程式開啟社群外掛，並啟用 Thesis Tree。"

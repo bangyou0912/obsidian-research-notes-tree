@@ -1,10 +1,10 @@
-# Research Tree installer for Windows.
+# Thesis Tree installer for Windows.
 #   irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/install.ps1 | iex
 # Asks which of your Obsidian vaults to use (or set $env:OBSIDIAN_VAULT first). Run it again to update.
 $ErrorActionPreference = 'Stop'
 
 $repo = 'bangyou0912/obsidian-research-tree'
-$id = 'research-tree'
+$id = 'thesis-tree'
 $base = "https://github.com/$repo/releases/latest/download"
 $files = 'main.js', 'manifest.json', 'styles.css'
 
@@ -33,10 +33,10 @@ if (-not $vault) {
 if (-not (Test-Path (Join-Path $vault '.obsidian'))) { Fail "「$($vault)」不是 Obsidian vault（裡面沒有 .obsidian 資料夾）。" }
 
 $dest = Join-Path $vault ".obsidian\plugins\$id"
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("research-tree-" + [guid]::NewGuid().ToString('N'))
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("thesis-tree-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
-    Write-Host '下載 Research Tree…'
+    Write-Host '下載 Thesis Tree…'
     foreach ($f in $files) {
         try { Invoke-WebRequest "$base/$f" -OutFile (Join-Path $tmp $f) -UseBasicParsing }
         catch { Fail "下載 $($f) 失敗，請檢查網路後再試一次。" }
@@ -64,5 +64,5 @@ if ($enabled -notcontains $id) {
 
 $version = (Get-Content (Join-Path $dest 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 Write-Host ''
-Write-Host "已安裝 Research Tree $($version) 到：$($vault)"
-Write-Host '請重新啟動 Obsidian。如果外掛沒有出現，到設定 → 第三方外掛程式開啟社群外掛，並啟用 Research Tree。'
+Write-Host "已安裝 Thesis Tree $($version) 到：$($vault)"
+Write-Host '請重新啟動 Obsidian。如果外掛沒有出現，到設定 → 第三方外掛程式開啟社群外掛，並啟用 Thesis Tree。'

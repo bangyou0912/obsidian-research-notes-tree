@@ -1,4 +1,4 @@
-# Research Tree
+# Thesis Tree
 
 把研究過程畫成一棵樹的 Obsidian plugin。
 
@@ -12,11 +12,13 @@
 
 ## 安裝
 
+> 0.4.3 起外掛改名為 Thesis Tree（ID `thesis-tree`，原本是 Research Tree／`research-tree`）。從舊版升級的話，外掛資料夾會變成 `.obsidian/plugins/thesis-tree/`：把舊資料夾 `research-tree/` 裡的 `data.json` 搬過去，再刪掉舊資料夾並重新啟用外掛。筆記不受影響。
+
 需要桌面版 Obsidian 1.4 以上（不支援手機版）。
 
 ### 用 BRAT（會自動更新）
 
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) 裝好後，Research Tree 有新版會自動更新。BRAT 需要 Obsidian 1.11.4 以上。
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) 裝好後，Thesis Tree 有新版會自動更新。BRAT 需要 Obsidian 1.11.4 以上。
 
 1. 在 Obsidian 的設定 → 第三方外掛程式，搜尋並安裝、啟用 BRAT。
 2. 執行下面的指令，Obsidian 會跳出 BRAT 的視窗，網址已經填好，按「Add plugin」。
@@ -39,7 +41,7 @@
    start "obsidian://brat?plugin=bangyou0912/obsidian-research-tree"
    ```
 
-3. 到設定 → 第三方外掛程式，啟用 Research Tree。
+3. 到設定 → 第三方外掛程式，啟用 Thesis Tree。
 
 ### 一行指令安裝（不會自動更新）
 
@@ -60,14 +62,14 @@ irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/in
 - 指令會自己找到你的 vault；有好幾個 vault 時會問你要裝到哪一個。
 - 如果這個 vault 從來沒開過社群外掛，打開 Obsidian 後到設定 → 第三方外掛程式，開啟社群外掛。
 - 要更新就再執行一次同樣的指令，你的設定會保留。
-- 指令做的事：下載最新版的三個檔案到 vault 的 `.obsidian/plugins/research-tree/`，並把外掛標成已啟用。內容可以先看 [install.sh](install.sh)、[install.ps1](install.ps1)。
+- 指令做的事：下載最新版的三個檔案到 vault 的 `.obsidian/plugins/thesis-tree/`，並把外掛標成已啟用。內容可以先看 [install.sh](install.sh)、[install.ps1](install.ps1)。
 
 <details>
 <summary>不想執行指令：手動安裝</summary>
 
 1. 到 [Releases](https://github.com/bangyou0912/obsidian-research-tree/releases/latest) 下載 `main.js`、`manifest.json`、`styles.css`。
-2. 放進 vault 的 `.obsidian/plugins/research-tree/`（資料夾自己建）。
-3. 重新啟動 Obsidian，到設定 → 第三方外掛程式，啟用 Research Tree。
+2. 放進 vault 的 `.obsidian/plugins/thesis-tree/`（資料夾自己建）。
+3. 重新啟動 Obsidian，到設定 → 第三方外掛程式，啟用 Thesis Tree。
 
 </details>
 
@@ -138,7 +140,7 @@ irm https://raw.githubusercontent.com/bangyou0912/obsidian-research-tree/main/in
 - 單一節點：右鍵 →「AI 擷取欄位」。
 - 整棵樹：工具列的「AI 擷取欄位」，只處理有內容但還缺必填欄位的節點。
 
-到設定 → Research Tree 的「AI 服務」選要用哪一個：
+到設定 → Thesis Tree 的「AI 服務」選要用哪一個：
 
 | AI 服務 | 需要什麼 | 費用算在哪 |
 |---|---|---|
@@ -167,7 +169,7 @@ Windows 使用者注意：CLI 必須裝在 Windows 本身。裝在 WSL 裡的，
 | OpenRouter | `https://openrouter.ai/api/v1` |
 | 本機 Ollama | `http://localhost:11434/v1`（不用 API key） |
 
-API key 會以明文存在 vault 的 `.obsidian/plugins/research-tree/data.json`。vault 有同步或分享給別人時請留意。
+API key 會以明文存在 vault 的 `.obsidian/plugins/thesis-tree/data.json`。vault 有同步或分享給別人時請留意。
 
 **隱私**：執行 AI 擷取時，該節點的筆記內容，以及它上層節點的標題與欄位，會送到你選的 AI 服務（用本機模型就不會離開這台電腦）。不執行 AI 擷取就不會送出任何資料。還沒發表的研究內容請自行判斷要不要用。
 
@@ -175,7 +177,7 @@ API key 會以明文存在 vault 的 `.obsidian/plugins/research-tree/data.json`
 
 - 節點：`研究樹/` 資料夾（可在設定更改）裡，frontmatter 有 `type` 的筆記。
 - 結構與狀態：筆記 frontmatter 的 `type`、`parent`、`status`、`reason`、`sources`、`next`（下一步）、`status_date`（最後一次改狀態的日期）。
-- 手動調整過的節點位置、摺疊狀態、目前的專案與設定（含 API key）：`.obsidian/plugins/research-tree/data.json`。
+- 手動調整過的節點位置、摺疊狀態、目前的專案與設定（含 API key）：`.obsidian/plugins/thesis-tree/data.json`。
 
 ```yaml
 ---
