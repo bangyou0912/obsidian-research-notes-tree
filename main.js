@@ -626,9 +626,35 @@ class ResearchTreeView extends ItemView {
       if (n.parent) n.parent.children.push(n);
       else roots.push(n);
     }
-    // Siblings: the main line first, dead ends last, so the main line reads straight across the top.
-    const rank = { main: 0, validated: 0, exploring: 1, abandoned: 2 };
-    for (const n of nodes.values()) n.children.sort((a, b) => rank[a.status] - rank[b.status] || byAge(a, b));
+    // Siblings: the work in progress comes first, so the branch being worked on reads straight
+    // across the top. A node counts as active when it is main-line, an exploring ancestor of a
+    // main-line node, or still exploring with an open next step. Then come the other exploring
+    // branches, validated results, and abandoned branches. Within a group the most recent status
+    // date comes first and newer edits break ties; generated container buckets stay at the bottom.
+    const dayOf = (n) => n.statusDate || window.moment(n.file.stat.mtime).format('YYYY-MM-DD');
+    const isBucket = (n) => /^synthetic:bucket:/.test(String((n.fm && n.fm.cairn_id) || ''));
+    const hasOpenNext = (n) => Boolean(n.next) && !/^解卡点[:：]/.test(n.next);
+    const mainUnder = new Set();
+    const hasMainBelow = (n) => {
+      let hit = false;
+      for (const c of n.children) if (hasMainBelow(c) || c.status === 'main') hit = true;
+      if (hit) mainUnder.add(n);
+      return hit;
+    };
+    for (const r of roots) hasMainBelow(r);
+    const rankOf = (n) => {
+      if (n.status === 'main') return 0;
+      if (n.status === 'abandoned') return 4;
+      if (n.status === 'validated') return 3;
+      if (mainUnder.has(n) || hasOpenNext(n)) return 1;
+      return 2;
+    };
+    const byActivity = (a, b) =>
+      Number(isBucket(a)) - Number(isBucket(b)) ||
+      dayOf(b).localeCompare(dayOf(a)) ||
+      b.file.stat.mtime - a.file.stat.mtime ||
+      byAge(a, b);
+    for (const n of nodes.values()) n.children.sort((a, b) => rankOf(a) - rankOf(b) || byActivity(a, b));
     roots.sort(byAge);
 
     this.nodes = nodes;
